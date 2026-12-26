@@ -95,11 +95,12 @@ public final class ChatImages {
     public static FormattedCharSequence draw(GuiGraphicsExtractor g, Row row, int textTop, float opacity,
                                              @Nullable Vector2fc mouse, Font font, int mx, int my) {
         Minecraft mc = Minecraft.getInstance();
-        double spacing = mc.options.chatLineSpacing().get();
+        double scale = mc.options.chatScale().get(), spacing = mc.options.chatLineSpacing().get();
+        if (scale <= 0) return FormattedCharSequence.EMPTY;   // text size "OFF": chat still draws, too small to see, so don't download
         int rowH = (int) (9 * (spacing + 1.0));   // as ChatComponent lays lines out
         int rowTop = textTop + (int) Math.round(8.0 * (spacing + 1.0) - 4.0 * spacing) - rowH;
         int top = rowTop - row.index() * rowH;
-        int slotW = Math.max(1, Mth.floor(ChatComponent.getWidth(mc.options.chatWidth().get()) / mc.options.chatScale().get()));
+        int slotW = Math.max(1, Mth.floor(ChatComponent.getWidth(mc.options.chatWidth().get()) / scale));
         int slotH = row.rows() * rowH;
 
         if (ImageTooltip.tooLate(row.media(), row.expiresAt())) return row.index() == 0 ? red(row.media().codec().expiredMessage()) : FormattedCharSequence.EMPTY;
