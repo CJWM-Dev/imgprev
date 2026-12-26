@@ -4,21 +4,26 @@ import io.github.cjwmdev.imgprev.ImgPrevClient;
 import io.github.cjwmdev.imgprev.site.LinkConverter;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.CompletableFuture;
+import java.util.function.BiConsumer;
 import net.fabricmc.fabric.api.client.message.v1.ClientSendMessageEvents;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.network.chat.Component;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Optional ({@code autoConvertLinks}): image links in outgoing chat, and in chat-like commands such as Hypixel's
  * {@code /pc}, become tokens as the message is sent. Messages with page links to look up are held back and re-sent once
- * converted; anything that can't be sent is put back in the chat box with the reason. Separately optional
+ * converted, in the order they were typed; anything that can't be sent is put back in the chat box with the reason. Separately optional
  * ({@code savedNameShortcuts}): {@code :name:} of a saved image becomes its token in the same messages.
  */
 public final class AutoConvert {
     /** The server refuses chat messages and commands longer than this. */
     static final int MAX_LENGTH = 256;
+    /** Done once every message held so far has been handed over; never fails. Render thread. */
+    private static CompletableFuture<Void> lastHeld = CompletableFuture.completedFuture(null);
 
     private AutoConvert() {}
 
@@ -64,7 +69,8 @@ public final class AutoConvert {
         }
         Minecraft mc = Minecraft.getInstance();
         mc.gui.hud.getChat().addClientSystemMessage(Component.literal("Looking up the image before sending…").withStyle(ChatFormatting.GRAY));
-        LinkConverter.convertAll(names() ? ImgPrevClient.SAVED.expand(text) : text).whenComplete((out, err) -> mc.execute(() -> {
+        // schedule() rather than execute(), which can run ahead of messages already queued.
+        lastHeld = inOrder(lastHeld, LinkConverter.convertAll(names() ? ImgPrevClient.SAVED.expand(text) : text), (out, err) -> mc.schedule(() -> {
             if (err != null) refuse(text, command, LinkConverter.describe(err));
             else if (fits(out, text, command) && mc.player != null) {
                 // Re-sending goes through these events again; the links are tokens by now, so it passes straight through.
@@ -73,6 +79,15 @@ public final class AutoConvert {
             }
         }));
         return false;
+    }
+
+    /** Hands {@code lookup}'s outcome to {@code then} once {@code previous} has been handed over, however soon it finishes. */
+    static CompletableFuture<Void> inOrder(CompletableFuture<Void> previous, CompletableFuture<String> lookup,
+                                           BiConsumer<@Nullable String, @Nullable Throwable> then) {
+        return previous.thenCompose(done -> lookup.handle((out, err) -> {
+            then.accept(out, err);
+            return null;
+        }));
     }
 
     private static boolean fits(String converted, String original, boolean command) {
