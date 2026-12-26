@@ -303,7 +303,8 @@ public final class FrameDecoder {
     static int onCanvas(long edge, int size) { return Math.clamp(edge, 0, size); }
 
     static void checkSize(int w, int h) throws MediaException {
-        if (w <= 0 || h <= 0 || w > MAX_SOURCE_PX || h > MAX_SOURCE_PX) throw new MediaException("Image too large (" + w + "×" + h + ")");
+        if (w == 0 || h == 0) throw new MediaException("The image is empty");
+        if (w < 0 || h < 0 || w > MAX_SOURCE_PX || h > MAX_SOURCE_PX) throw new MediaException("Image too large (" + w + "×" + h + ")");
     }
 
     /** {@code w×h} shrunk (never enlarged) to fit inside {@code maxW×maxH}, keeping its shape. */

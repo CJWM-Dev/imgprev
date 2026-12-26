@@ -124,6 +124,17 @@ class FrameDecoderTest {
         assertTrue(e.getMessage().startsWith("Image too large"), e.getMessage());
     }
 
+    @Test void zeroSizedImagesAreNotCalledTooLarge() throws IOException {
+        byte[] gif = gif(new Frame(solid(1, 1, RED), 0, 0, 10, "none"));
+        for (int i = 0; i < gif.length; i++) {
+            if (gif[i] != 0x2C) continue;   // the image descriptor: left, top, then width
+            gif[i + 5] = 0;
+            break;
+        }
+        MediaException e = assertThrows(MediaException.class, () -> FrameDecoder.decode(gif, 256, 256));
+        assertEquals("The image is empty", e.getMessage());
+    }
+
     @Test void garbageRejected() {
         MediaException e = assertThrows(MediaException.class, () -> FrameDecoder.decode("<html>nope</html>".getBytes(), 256, 256));
         assertEquals("Unsupported image format", e.getMessage());
