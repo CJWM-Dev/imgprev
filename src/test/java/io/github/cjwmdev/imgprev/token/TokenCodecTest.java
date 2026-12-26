@@ -1,13 +1,21 @@
 package io.github.cjwmdev.imgprev.token;
 
+import static org.junit.jupiter.api.Assertions.assertDoesNotThrow;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
-import java.util.ArrayList;
-import java.util.List;
-import java.util.regex.Matcher;
-import org.junit.jupiter.api.Test;
+import io.github.cjwmdev.imgprev.site.SiteCodec;
+import io.github.cjwmdev.imgprev.site.SiteRegistry;
 import io.github.cjwmdev.imgprev.site.TestTokens;
+import java.net.URI;
+import java.util.ArrayList;
+import java.util.Arrays;
+import java.util.List;
+import java.util.Optional;
+import java.util.Random;
+import java.util.regex.Matcher;
+import java.util.stream.Collectors;
+import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.ValueSource;
@@ -124,6 +132,39 @@ class TokenCodecTest {
     })
     void encodeRejects(String url) {
         assertTrue(TokenCodec.encode(url).isEmpty(), url);
+    }
+
+    /** Anyone can type a token with a correct check character: decoding never throws, and the address stays on the site's own host. */
+    @Test void handMadeTokensNeverThrowOrLeaveTheSite() {
+        Random rnd = new Random(1);
+        for (SiteCodec c : SiteRegistry.all()) {
+            int addresses = 0;
+            for (int i = 0; i < 4000; i++) {
+                boolean v1 = i % 2 == 0;
+                String payload = v1 ? v1Payload(c.code(), rnd) : randomBase62(rnd, 1 + rnd.nextInt(i % 5 == 0 ? 200 : 40));
+                String token = craft((v1 ? "1" + c.code() : "" + Character.toUpperCase(c.code())) + payload);
+                Optional<ResolvedMedia> m = assertDoesNotThrow(() -> TokenCodec.decode(token), token);
+                if (m.isEmpty()) continue;
+                assertDoesNotThrow(() -> c.expiresAtEpochSec(m.get().payload()), token);
+                URI uri;
+                try { uri = c.mediaUri(m.get().payload()); } catch (IllegalArgumentException e) { continue; }   // allowed: shown as a failed image
+                assertEquals("https", uri.getScheme(), token);
+                assertTrue(c.allowedDownloadHosts().contains(uri.getHost()), token);
+                addresses++;
+            }
+            // Random fields almost never make a Discord attachment's filename; DiscordAttachmentCodecTest covers those.
+            if (c.code() != 'd') assertTrue(addresses > 0, c.name());
+        }
+    }
+
+    /** Random fields in the shape of the sites whose v1 payloads have several, else one random field. */
+    static String v1Payload(char code, Random rnd) {
+        int[] lengths = switch (code) { case 'd' -> new int[] {11, 11, 6, 6, 43, 20}; case 'y' -> new int[] {22, 3, 20}; default -> new int[] {12}; };
+        return Arrays.stream(lengths).mapToObj(max -> randomBase62(rnd, 1 + rnd.nextInt(max))).collect(Collectors.joining("-"));
+    }
+
+    static String randomBase62(Random rnd, int length) {
+        return rnd.ints(length, 0, 62).mapToObj(i -> String.valueOf(Base62.A.charAt(i))).collect(Collectors.joining());
     }
 
     @Test void encodeIgnoresSchemeAndHostCase() {
