@@ -87,6 +87,20 @@ class ApngDecodeTest {
         assertEquals(HALF_GREEN, px(f, 2, 0, 0));
     }
 
+    @Test void framesPlacedOffTheCanvasAreClipped() throws IOException {
+        for (int far : new int[] {Integer.MIN_VALUE, Integer.MIN_VALUE + 1, -2, 4, Integer.MAX_VALUE}) {
+            FrameDecoder.Frames<int[]> f = FrameDecoder.decode(TestApng.animated(
+                new Frame(solid(4, 4, RED), 0, 0, 1, 10, 0, 0),
+                new Frame(solid(2, 2, BLUE), far, 0, 1, 10, 1, 1), new Frame(solid(2, 2, BLUE), 0, far, 1, 10, 1, 1),
+                new Frame(solid(2, 2, BLUE), -1, 3, 1, 10, 0, 1)), 256, 256);
+            assertEquals(4, f.count());
+            for (int i = 0; i < 3; i++) assertTrue(Arrays.stream(f.frames().get(i)).allMatch(p -> p == RED), "at " + far);
+            assertEquals(BLUE, px(f, 3, 0, 3));
+            assertEquals(RED, px(f, 3, 1, 3));
+            assertEquals(RED, px(f, 3, 0, 2));
+        }
+    }
+
     @Test void hiddenDefaultImageIsNotAFrame() throws IOException {
         FrameDecoder.Frames<int[]> f = FrameDecoder.decode(TestApng.animated(solid(4, 4, GREEN),
             new Frame(solid(4, 4, RED), 0, 0, 1, 10, 0, 0), new Frame(solid(4, 4, BLUE), 0, 0, 1, 10, 0, 0)), 256, 256);

@@ -257,10 +257,11 @@ public final class FrameDecoder {
     static void paint(int[] canvas, int cw, int ch, BufferedImage img, int left, int top, boolean blend) {
         int w = img.getWidth(), h = img.getHeight();
         int[] px = img.getRGB(0, 0, w, h, null, 0, w);
-        for (int y = Math.max(0, -top); y < h && top + y < ch; y++) {
-            for (int x = Math.max(0, -left); x < w && left + x < cw; x++) {
-                int i = (top + y) * cw + left + x;
-                canvas[i] = blend ? over(px[y * w + x], canvas[i]) : px[y * w + x];
+        int x0 = onCanvas(left, cw), x1 = onCanvas((long) left + w, cw), y0 = onCanvas(top, ch), y1 = onCanvas((long) top + h, ch);
+        for (int y = y0; y < y1; y++) {
+            for (int x = x0; x < x1; x++) {
+                int i = y * cw + x, p = px[(y - top) * w + x - left];
+                canvas[i] = blend ? over(p, canvas[i]) : p;
             }
         }
     }
@@ -279,11 +280,12 @@ public final class FrameDecoder {
     }
 
     static void clear(int[] canvas, int cw, int ch, int left, int top, int w, int h) {
-        for (int y = Math.max(0, top); y < Math.min(ch, top + h); y++) {
-            int from = y * cw + Math.max(0, left), to = y * cw + Math.min(cw, left + w);
-            if (from < to) Arrays.fill(canvas, from, to, 0);
-        }
+        int x0 = onCanvas(left, cw), x1 = onCanvas((long) left + w, cw), y0 = onCanvas(top, ch), y1 = onCanvas((long) top + h, ch);
+        for (int y = y0; y < y1; y++) Arrays.fill(canvas, y * cw + x0, y * cw + x1, 0);
     }
+
+    /** A frame's edge moved onto the canvas. Edges are summed as longs: APNG offsets are any int, so adding a size can overflow. */
+    static int onCanvas(long edge, int size) { return Math.clamp(edge, 0, size); }
 
     static void checkSize(int w, int h) throws MediaException {
         if (w <= 0 || h <= 0 || w > MAX_SOURCE_PX || h > MAX_SOURCE_PX) throw new MediaException("Image too large (" + w + "×" + h + ")");
