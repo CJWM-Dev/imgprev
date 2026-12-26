@@ -226,7 +226,7 @@ public final class ImgPrevCommand {
             + (cfg.autoUploadScreenshots ? ", every screenshot uploaded" : "") + ". Sites:").append(sites));
         src.sendFeedback(Component.literal("Labels:").append(allLabels(cfg))
             .append(Component.literal(". All settings: /imgprev settings").withStyle(ChatFormatting.GRAY)));
-        src.sendFeedback(Component.literal(String.format("Cache: %d images, %.1f of %d MB. Saved images: %d (/img list)",
+        src.sendFeedback(Component.literal(String.format(Locale.ROOT, "Cache: %d images, %.1f of %d MB. Saved images: %d (/img list)",
             ImgPrevClient.CACHE.size(), ImgPrevClient.CACHE.usedBytes() / 1048576.0, cfg.cacheBudgetMB, ImgPrevClient.SAVED.all().size()))
             .withStyle(ChatFormatting.GRAY));
         return 1;
