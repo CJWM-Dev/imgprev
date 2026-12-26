@@ -173,6 +173,19 @@ class FrameDecoderTest {
         assertEquals(BLUE, px(f, 1, 0, 0));
     }
 
+    /** A preview with no frames would crash the render thread, so a first frame that won't decode must be a failure. */
+    @Test void anyExceptionOnTheFirstFrameIsAFailureAndLaterOnesEndTheAnimation() throws IOException {
+        for (RuntimeException e : new RuntimeException[] {new ArrayIndexOutOfBoundsException(), new NullPointerException()}) {
+            assertThrows(e.getClass(), () -> animate(2, 2, 3, i -> { throw e; }));
+            assertEquals(2, animate(2, 2, 3, i -> { if (i == 2) throw e; return solid(2, 2, RED); }).count());
+        }
+    }
+
+    static FrameDecoder.Frames<int[]> animate(int cw, int ch, int total, FrameDecoder.SourceFrames source) throws IOException {
+        return FrameDecoder.animate(source, cw, ch, total, 256, 256, (px, w, h) -> px,
+            i -> new FrameDecoder.Placement(0, 0, 50, FrameDecoder.Dispose.NONE, true));
+    }
+
     @Test void largeCanvasesCompositeFewerFrames() {
         assertEquals(500, FrameDecoder.sourceFrames(500, 480, 270), "a typical GIF keeps them all");
         assertEquals(23, FrameDecoder.sourceFrames(500, 4096, 4096), "400M canvas pixels / 16.7M per frame");

@@ -9,6 +9,7 @@ import java.util.Arrays;
 import java.util.Iterator;
 import java.util.List;
 import java.util.Locale;
+import javax.imageio.IIOException;
 import javax.imageio.ImageIO;
 import javax.imageio.ImageReadParam;
 import javax.imageio.ImageReader;
@@ -80,6 +81,7 @@ public final class FrameDecoder {
         return decode(data, maxW, maxH, (px, w, h) -> px);
     }
 
+    /** Fails only with a {@link MediaException} or an {@link IIOException}, however broken the data is. */
     public static <T> Frames<T> decode(byte[] data, int maxW, int maxH, FrameSink<T> sink) throws IOException {
         try (ImageInputStream in = new MemoryCacheImageInputStream(new ByteArrayInputStream(data))) {
             Iterator<ImageReader> readers = ImageIO.getImageReaders(in);
@@ -103,6 +105,10 @@ public final class FrameDecoder {
             } finally {
                 reader.dispose();
             }
+        } catch (MediaException | IIOException e) {
+            throw e;
+        } catch (IOException | RuntimeException e) {   // there's no real I/O here: whatever went wrong, it was the data
+            throw new IIOException("Couldn't decode the image", e);
         }
     }
 
@@ -189,11 +195,9 @@ public final class FrameDecoder {
             try {
                 img = source.read(i);
                 p = placements.at(i);
-            } catch (IndexOutOfBoundsException e) {
-                break;
-            } catch (IOException e) {
+            } catch (IOException | RuntimeException e) {   // the readers throw all sorts on corrupt data, and past the last frame
                 if (i == 0) throw e;
-                break;   // truncated file: keep what decoded
+                break;   // the end, or a damaged file: keep what decoded
             }
             if (p.dispose() == Dispose.PREVIOUS) {
                 if (saved == null) saved = new int[canvas.length];

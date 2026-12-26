@@ -9,7 +9,9 @@ import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.cjwmdev.imgprev.image.TestWebP.Frame;
 import java.io.IOException;
+import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
+import javax.imageio.IIOException;
 import org.junit.jupiter.api.Test;
 
 class WebPDecodeTest {
@@ -82,5 +84,38 @@ class WebPDecodeTest {
         byte[] full = TestWebP.animated(4, 4, new Frame(0, 0, 4, 4, RED, 100, true, false));
         byte[] cut = Arrays.copyOf(full, full.length - 6);
         assertThrows(IOException.class, () -> FrameDecoder.decode(cut, 256, 256));
+    }
+
+    /** A plain EOFException would be reported as a lost connection, and downloaded again every minute. */
+    @Test void truncatedStillIsABadImageNotABadConnection() {
+        byte[] full = TestWebP.still(4, 4, RED);
+        for (int cut = 20; cut < full.length - 1; cut++) {
+            byte[] data = Arrays.copyOf(full, cut);
+            assertThrows(IIOException.class, () -> FrameDecoder.decode(data, 256, 256), "cut at " + cut);
+        }
+    }
+
+    /** The reader throws a NullPointerException for frame data with an ALPH chunk in a file that says it has no alpha. */
+    @Test void aFrameTheReaderChokesOnFailsOrEndsTheAnimation() throws IOException {
+        Frame good = new Frame(0, 0, 4, 4, RED, 100, true, false);
+        byte[] second = withUndeclaredAlpha(TestWebP.animated(4, 4, good, good), 2);
+        FrameDecoder.Frames<int[]> f = FrameDecoder.decode(second, 256, 256);
+        assertEquals(1, f.count(), "the good frame before it is kept");
+        assertEquals(RED, px(f, 0, 0, 0));
+        byte[] first = withUndeclaredAlpha(TestWebP.animated(4, 4, good, good), 1);
+        assertThrows(IIOException.class, () -> FrameDecoder.decode(first, 256, 256));
+    }
+
+    /** Clears VP8X's alpha flag and turns the {@code nth} frame's image data into an ALPH chunk. */
+    static byte[] withUndeclaredAlpha(byte[] webp, int nth) {
+        webp[20] &= ~0x10;
+        for (int i = 0; i < webp.length - 4; i++) {
+            if (!new String(webp, i, 4, StandardCharsets.US_ASCII).equals("VP8L") || --nth > 0) continue;
+            System.arraycopy("ALPH".getBytes(StandardCharsets.US_ASCII), 0, webp, i, 4);
+            webp[i + 8] = 1;   // lossless alpha, which is VP8L without its 5-byte header
+            System.arraycopy(webp, i + 13, webp, i + 9, webp[i + 4] - 5);
+            break;
+        }
+        return webp;
     }
 }
