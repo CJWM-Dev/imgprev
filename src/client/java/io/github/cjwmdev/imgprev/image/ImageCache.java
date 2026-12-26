@@ -13,7 +13,6 @@ import java.util.ArrayList;
 import java.util.Iterator;
 import java.util.LinkedHashMap;
 import java.util.List;
-import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executor;
@@ -52,8 +51,9 @@ public final class ImageCache {
         private long failedAt;
         /** When its load started; -1 for {@link #WAITING}, which hasn't. */
         private long startedAt = -1;
-        /** Source size, and the pixel box the texture was decoded to fit. */
-        private int srcW, srcH, pxW, pxH;
+        /** Source size, and the box it was loaded to fit. */
+        private int srcW, srcH;
+        private @Nullable Box box;
         private boolean upgrading;
         /** Whether a failure is worth trying again; and which try this is, from 1. */
         private boolean retryable;
@@ -66,6 +66,12 @@ public final class ImageCache {
         /** The image's own size in pixels, before it was scaled to fit; 0 until it's loaded. */
         public int srcW() { return srcW; }
         public int srcH() { return srcH; }
+    }
+
+    /** The space an image is shown in: {@code w×h} GUI units, at {@code scale} pixels per unit. */
+    record Box(int w, int h, int scale) {
+        int pxW() { return w * scale; }
+        int pxH() { return h * scale; }
     }
 
     /** Why a load failed, in words for the player, and whether trying again later might work. */
@@ -83,7 +89,7 @@ public final class ImageCache {
     @FunctionalInterface
     public interface Loader { CompletableFuture<Decoded> load(ResolvedMedia m, int pxW, int pxH); }
 
-    private final Map<String, Entry> entries = new LinkedHashMap<>();   // least recently hovered first
+    private final LinkedHashMap<String, Entry> entries = new LinkedHashMap<>();   // least recently hovered first
     private final Loader loader;
     private final Executor renderThread;
     private final LongSupplier clock, budget;
@@ -115,15 +121,15 @@ public final class ImageCache {
      */
     public Entry getOrStart(ResolvedMedia m, int boxW, int boxH, int guiScale, boolean upgrade) {
         String key = m.key();
-        int pxW = boxW * guiScale, pxH = boxH * guiScale;
-        Entry e = entries.remove(key);
+        Box box = new Box(boxW, boxH, guiScale);
+        Entry e = entries.get(key);
         if (e != null) {
-            entries.put(key, e);   // now the most recently hovered
+            entries.putLast(key, e);   // now the most recently hovered
             boolean retry = secondsUntilRetry(e) == 0;
             if (!retry) {
-                if (upgrade && wantsUpgrade(e, pxW, pxH) && loading < MAX_LOADING) {
+                if (upgrade && wantsUpgrade(e, box) && loading < MAX_LOADING) {
                     e.upgrading = true;
-                    start(m, new Entry(), e, boxW, boxH, pxW, pxH);
+                    start(m, new Entry(), e, box);
                 }
                 return e;
             }
@@ -134,7 +140,7 @@ public final class ImageCache {
         Entry fresh = new Entry();
         if (e != null) fresh.attempt = e.attempt + 1;
         entries.put(key, fresh);
-        start(m, fresh, null, boxW, boxH, pxW, pxH);
+        start(m, fresh, null, box);
         trimEmpty();
         return fresh;
     }
@@ -152,10 +158,10 @@ public final class ImageCache {
     }
 
     /** Bigger box than it was decoded for, and the box (not the source size or the pixel budget) was what limited it. */
-    static boolean wantsUpgrade(Entry e, int pxW, int pxH) {
-        if (e.state != State.READY || e.upgrading || e.texture == null) return false;
-        if (pxW < e.pxW * UPGRADE_RATIO && pxH < e.pxH * UPGRADE_RATIO) return false;
-        int[] fitted = FrameDecoder.fit(e.srcW, e.srcH, e.pxW, e.pxH);
+    static boolean wantsUpgrade(Entry e, Box box) {
+        if (e.state != State.READY || e.upgrading || e.texture == null || e.box == null) return false;
+        if (box.pxW() < e.box.pxW() * UPGRADE_RATIO && box.pxH() < e.box.pxH() * UPGRADE_RATIO) return false;
+        int[] fitted = FrameDecoder.fit(e.srcW, e.srcH, e.box.pxW(), e.box.pxH());
         boolean boxLimited = fitted[0] < e.srcW || fitted[1] < e.srcH;
         return boxLimited && e.texture.textureW() == fitted[0];
     }
@@ -171,16 +177,16 @@ public final class ImageCache {
         return e.state == State.LOADING && e.startedAt >= 0 && clock.getAsLong() - e.startedAt > SLOW_MS;
     }
 
-    private void start(ResolvedMedia m, Entry target, @Nullable Entry replacing, int boxW, int boxH, int pxW, int pxH) {
+    private void start(ResolvedMedia m, Entry target, @Nullable Entry replacing, Box box) {
         loading++;
+        target.box = box;
         target.startedAt = clock.getAsLong();
         CompletableFuture<Decoded> f;
-        try { f = loader.load(m, pxW, pxH); } catch (RuntimeException ex) { f = CompletableFuture.failedFuture(ex); }
-        f.whenComplete((d, err) -> renderThread.execute(() -> finish(m, target, replacing, d, err, boxW, boxH, pxW, pxH)));
+        try { f = loader.load(m, box.pxW(), box.pxH()); } catch (RuntimeException ex) { f = CompletableFuture.failedFuture(ex); }
+        f.whenComplete((d, err) -> renderThread.execute(() -> finish(m, target, replacing, box, d, err)));
     }
 
-    private void finish(ResolvedMedia m, Entry target, @Nullable Entry replacing, @Nullable Decoded d, @Nullable Throwable err,
-                        int boxW, int boxH, int pxW, int pxH) {
+    private void finish(ResolvedMedia m, Entry target, @Nullable Entry replacing, Box box, @Nullable Decoded d, @Nullable Throwable err) {
         loading--;
         Entry current = entries.get(m.key());
         if (current != (replacing != null ? replacing : target)) {   // cleared or replaced while loading
@@ -190,8 +196,7 @@ public final class ImageCache {
         if (err != null || d == null) {
             if (replacing != null) {   // keep the smaller preview; don't try again at this size
                 replacing.upgrading = false;
-                replacing.pxW = pxW;
-                replacing.pxH = pxH;
+                replacing.box = box;
                 return;
             }
             Failure failure = describe(m, err);
@@ -202,13 +207,11 @@ public final class ImageCache {
             ImgPrevClient.LOG.debug("Preview {} failed: {}", m.key(), String.valueOf(err));
             return;
         }
-        int[] display = FrameDecoder.fit(d.srcW(), d.srcH(), boxW, boxH);   // GUI units; the texture has up to guiScale× the pixels
+        int[] display = FrameDecoder.fit(d.srcW(), d.srcH(), box.w(), box.h());   // GUI units; the texture has up to scale× the pixels
         target.texture = new AnimatedTexture(m.key(), d.w(), d.h(), d.delaysMs(), d.images(), display[0], display[1]);
         target.state = State.READY;
         target.srcW = d.srcW();
         target.srcH = d.srcH();
-        target.pxW = pxW;
-        target.pxH = pxH;
         usedBytes += target.texture.bytes();
         if (replacing != null) {
             entries.replace(m.key(), target);
