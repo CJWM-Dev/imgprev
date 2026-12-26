@@ -78,9 +78,12 @@ public final class ViewerClientGameTest implements FabricClientGameTest {
                 ctx.takeScreenshot("viewer-dragged");
 
                 ctx.getInput().pressKey(InputConstants.KEY_SPACE);
+                ctx.waitTick();
+                assertTrue((boolean) GameTests.read(MediaViewerScreen.class, "paused", screen(ctx)), "Space pauses");   // checked before ".", which also pauses
+                long pausedAt = (long) GameTests.read(MediaViewerScreen.class, "pausedAt", screen(ctx));
                 ctx.getInput().pressKey(InputConstants.KEY_PERIOD);
                 ctx.waitTicks(2);
-                assertTrue((boolean) GameTests.read(MediaViewerScreen.class, "paused", screen(ctx)), "Space pauses");
+                assertTrue((long) GameTests.read(MediaViewerScreen.class, "pausedAt", screen(ctx)) != pausedAt, "the full stop steps to another frame");
                 ctx.takeScreenshot("viewer-paused");
 
                 ctx.waitTicks(10);

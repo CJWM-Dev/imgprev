@@ -9,6 +9,7 @@ import static io.github.cjwmdev.imgprev.gametest.GameTests.cacheEntry;
 import static io.github.cjwmdev.imgprev.gametest.GameTests.hover;
 import static io.github.cjwmdev.imgprev.gametest.GameTests.lastChat;
 import static io.github.cjwmdev.imgprev.gametest.GameTests.lastChatLine;
+import static io.github.cjwmdev.imgprev.gametest.GameTests.live;
 import static io.github.cjwmdev.imgprev.gametest.GameTests.system;
 import static io.github.cjwmdev.imgprev.gametest.GameTests.typeInChat;
 
@@ -69,6 +70,15 @@ public final class SettingsClientGameTest implements FabricClientGameTest {
             ctx.waitTicks(3);
             assertNull(cacheEntry(ctx, IMG), "no download without Shift");
             ctx.takeScreenshot("hover-needs-shift");
+            if (live()) {   // the same hover does load once Shift is held
+                ctx.getInput().holdShift();
+                try {
+                    ctx.waitFor(mc -> ImgPrevClient.CACHE.peek(TokenCodec.decode(IMG).orElseThrow().key()) != null);
+                } finally {
+                    ctx.getInput().releaseShift();
+                    ctx.runOnClient(mc -> ImgPrevClient.CACHE.clear());   // the load's result is dropped, however late it comes
+                }
+            }
             ctx.getInput().pressKey(InputConstants.KEY_ESCAPE);
             typeInChat(ctx, "/imgprev shift off");
 
@@ -89,15 +99,13 @@ public final class SettingsClientGameTest implements FabricClientGameTest {
 
             // Mod Menu's settings button opens the Cloth Config screen (both are present in dev runs).
             ctx.setScreen(() -> new ModMenuIntegration().getModConfigScreenFactory().create(null));
-            ctx.waitTicks(2);
-            assertTrue(ctx.computeOnClient(mc -> mc.gui.screen() != null && !(mc.gui.screen() instanceof ChatScreen)), "settings screen open");
+            awaitSettingsScreen(ctx);
             ctx.takeScreenshot("settings-screen");
             ctx.getInput().pressKey(InputConstants.KEY_ESCAPE);
 
             // /imgprev settings opens the same screen straight from chat, after the chat screen has closed.
             typeInChat(ctx, "/imgprev settings");
-            ctx.waitTicks(2);
-            assertTrue(ctx.computeOnClient(mc -> mc.gui.screen() != null && !(mc.gui.screen() instanceof ChatScreen)), "settings screen from command");
+            awaitSettingsScreen(ctx);
             ctx.takeScreenshot("settings-from-command");
             ctx.getInput().pressKey(InputConstants.KEY_ESCAPE);
 
@@ -124,6 +132,12 @@ public final class SettingsClientGameTest implements FabricClientGameTest {
         }
     }
 
+    /** Waits for the Cloth Config screen, known by its title, and lets it draw. */
+    static void awaitSettingsScreen(ClientGameTestContext ctx) {
+        ctx.waitFor(mc -> mc.gui.screen() != null && mc.gui.screen().getTitle().getString().equals("ImgPrev"));
+        ctx.waitTicks(2);
+    }
+
     /** Colour of the last segment of the newest chat line, where a label sits after {@link #system}. */
     static TextColor labelColour(ClientGameTestContext ctx) {
         return ctx.computeOnClient(mc -> {
@@ -132,5 +146,4 @@ public final class SettingsClientGameTest implements FabricClientGameTest {
             return last[0];
         });
     }
-
 }

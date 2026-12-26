@@ -3,7 +3,6 @@ package io.github.cjwmdev.imgprev.gametest;
 import static io.github.cjwmdev.imgprev.gametest.GameTests.assertEquals;
 import static io.github.cjwmdev.imgprev.gametest.GameTests.assertTrue;
 import static io.github.cjwmdev.imgprev.gametest.GameTests.chatInput;
-import static io.github.cjwmdev.imgprev.gametest.GameTests.clipboard;
 import static io.github.cjwmdev.imgprev.gametest.GameTests.lastChat;
 import static io.github.cjwmdev.imgprev.gametest.GameTests.setClipboard;
 import static io.github.cjwmdev.imgprev.gametest.GameTests.typeInChat;

@@ -2,7 +2,6 @@ package io.github.cjwmdev.imgprev.gametest;
 
 import static io.github.cjwmdev.imgprev.gametest.GameTests.GIF;
 import static io.github.cjwmdev.imgprev.gametest.GameTests.assertEquals;
-import static io.github.cjwmdev.imgprev.gametest.GameTests.assertTrue;
 import static io.github.cjwmdev.imgprev.gametest.GameTests.awaitLoaded;
 import static io.github.cjwmdev.imgprev.gametest.GameTests.hover;
 import static io.github.cjwmdev.imgprev.gametest.GameTests.lastChat;
@@ -13,6 +12,9 @@ import com.mojang.blaze3d.platform.InputConstants;
 import io.github.cjwmdev.imgprev.ImgPrevClient;
 import io.github.cjwmdev.imgprev.config.ConfigScreen;
 import io.github.cjwmdev.imgprev.config.ImgPrevConfig;
+import io.github.cjwmdev.imgprev.image.FrameDecoder;
+import io.github.cjwmdev.imgprev.image.ImageCache;
+import io.github.cjwmdev.imgprev.token.TokenCodec;
 import net.fabricmc.fabric.api.client.gametest.v1.FabricClientGameTest;
 import net.fabricmc.fabric.api.client.gametest.v1.context.ClientGameTestContext;
 import net.fabricmc.fabric.api.client.gametest.v1.context.TestSingleplayerContext;
@@ -39,21 +41,22 @@ public final class ScaleClientGameTest implements FabricClientGameTest {
 
             if (live()) {
                 ctx.runOnClient(mc -> ImgPrevClient.CONFIG.maxDrawPx = 64);   // small enough that 200% still fits this window
-                int[] shown = new int[3];
-                int[] scales = {50, 100, 200};
-                for (int i = 0; i < scales.length; i++) {
-                    int percent = scales[i];
+                String key = TokenCodec.decode(GIF).orElseThrow().key();
+                for (int percent : new int[] {50, 100, 200}) {
                     ctx.runOnClient(mc -> ImgPrevClient.CONFIG.previewScalePercent = percent);
                     ctx.setScreen(() -> new ChatScreen("", false));
                     hover(ctx, "scale " + percent + ": ", GIF, "probe-scale-" + percent);
                     awaitLoaded(ctx, GIF);
-                    ctx.waitTicks(4);   // a bigger box re-decodes the GIF for the new size, then swaps it in
-                    shown[i] = ctx.computeOnClient(mc -> ImgPrevClient.CACHE.peek(
-                        io.github.cjwmdev.imgprev.token.TokenCodec.decode(GIF).orElseThrow().key()).texture().displayW());
+                    // A bigger box loads the GIF again for the new size, then swaps it in.
+                    int side = 64 * percent / 100;
+                    ctx.waitFor(mc -> {
+                        ImageCache.Entry e = ImgPrevClient.CACHE.peek(key);
+                        return e != null && e.texture() != null && e.texture().displayW() == FrameDecoder.fit(e.srcW(), e.srcH(), side, side)[0];
+                    }, GameTests.LIVE_TIMEOUT);
+                    ctx.waitTicks(2);
                     ctx.takeScreenshot("scale-" + percent);
                     ctx.getInput().pressKey(InputConstants.KEY_ESCAPE);
                 }
-                assertTrue(shown[0] > 0, "loaded: " + shown[0]);
             }
         }
     }
