@@ -22,6 +22,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.concurrent.ConcurrentHashMap;
 import java.util.regex.Pattern;
@@ -188,11 +189,13 @@ public final class ImgPrevConfig {
         previewScalePercent = Math.clamp(previewScalePercent, MIN_SCALE_PERCENT, MAX_SCALE_PERCENT);
         chatImageLines = Math.clamp(chatImageLines, MIN_CHAT_IMAGE_LINES, MAX_CHAT_IMAGE_LINES);
         if (sites == null) sites = new LinkedHashMap<>();
+        sites.values().removeIf(Objects::isNull);
         defaultSites().forEach(sites::putIfAbsent);
         sites.remove("k");   // Klipy slug tokens, removed after 0.2.0; the old klipyApiKey field is dropped on the next save
         if (uploadMode == null) uploadMode = UploadMode.TEMPORARY;   // also an unknown name in the file
-        if (!UploadMode.LIFETIMES.contains(uploadLifetime)) uploadLifetime = UploadMode.DEFAULT_LIFETIME;
+        if (uploadLifetime == null || !UploadMode.LIFETIMES.contains(uploadLifetime)) uploadLifetime = UploadMode.DEFAULT_LIFETIME;
         if (autoConvertCommands == null) autoConvertCommands = defaultCommands();
+        autoConvertCommands.removeIf(Objects::isNull);
         autoConvertCommands.replaceAll(c -> c.strip().replaceFirst("^/", "").toLowerCase(Locale.ROOT));
         autoConvertCommands.removeIf(String::isEmpty);
         Map<String, String> colors = new LinkedHashMap<>();

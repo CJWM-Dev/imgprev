@@ -12,6 +12,7 @@ import io.github.cjwmdev.imgprev.upload.UploadMode;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.util.List;
 import net.minecraft.network.chat.TextColor;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -61,6 +62,16 @@ class ImgPrevConfigTest {
         chosen.sanitize();
         assertEquals(UploadMode.PERMANENT, chosen.uploadMode);
         assertEquals("1h", chosen.uploadLifetime);
+    }
+
+    @Test void nullsInTheFileFallBack() {
+        ImgPrevConfig cfg = parse("{\"uploadLifetime\": null, \"autoConvertCommands\": [\"/PC\", null, \"\"], \"sites\": {\"g\": null, \"?\": null, \"t\": false}}");
+        cfg.sanitize();
+        assertEquals("24h", cfg.uploadLifetime);
+        assertEquals(List.of("pc"), cfg.autoConvertCommands);
+        assertTrue(cfg.siteEnabled('g'));
+        assertFalse(cfg.siteEnabled('t'), "other choices stay");
+        assertFalse(cfg.sites.containsValue(null), "the settings screen copies this map, which can't hold nulls");
     }
 
     @Test void imagesInChatAreOffAndTheirHeightIsClamped() {
