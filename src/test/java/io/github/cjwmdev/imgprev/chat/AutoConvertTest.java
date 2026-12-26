@@ -23,4 +23,12 @@ class AutoConvertTest {
         assertEquals(AutoConvert.MAX_LENGTH, AutoConvert.sentLength(text, false));
         assertEquals(AutoConvert.MAX_LENGTH + 1, AutoConvert.sentLength(text, true));
     }
+
+    @Test void onlyMessagesTheConversionChangedCanBeTooLong() {
+        String limit = "x".repeat(AutoConvert.MAX_LENGTH), over = limit + "x";
+        assertTrue(AutoConvert.tooLong(over, ":cat:", false));
+        assertTrue(AutoConvert.tooLong(limit, "pc :cat:", true), "the slash takes it over");
+        assertFalse(AutoConvert.tooLong(limit, ":cat:", false));
+        assertFalse(AutoConvert.tooLong(over, over, false), "nothing was converted");
+    }
 }

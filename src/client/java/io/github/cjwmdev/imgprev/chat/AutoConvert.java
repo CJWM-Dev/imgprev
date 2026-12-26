@@ -49,6 +49,11 @@ public final class AutoConvert {
     /** What the server counts: a command's slash is part of its length. */
     static int sentLength(String converted, boolean command) { return converted.length() + (command ? 1 : 0); }
 
+    /** Over the limit because of what was converted; a message with nothing to convert is never ImgPrev's to stop. */
+    static boolean tooLong(String converted, String original, boolean command) {
+        return sentLength(converted, command) > MAX_LENGTH && !converted.equals(original);
+    }
+
     /** True to send now (MODIFY_* then converts); false holds the message back. */
     private static boolean allow(String text, boolean command) {
         List<String> lookups = links() ? LinkConverter.lookupsIn(text) : List.of();
@@ -71,9 +76,8 @@ public final class AutoConvert {
     }
 
     private static boolean fits(String converted, String original, boolean command) {
-        int length = sentLength(converted, command);
-        if (length <= MAX_LENGTH) return true;
-        refuse(original, command, "too long once converted (" + length + "/" + MAX_LENGTH + ")");
+        if (!tooLong(converted, original, command)) return true;
+        refuse(original, command, "too long once converted (" + sentLength(converted, command) + "/" + MAX_LENGTH + ")");
         return false;
     }
 
