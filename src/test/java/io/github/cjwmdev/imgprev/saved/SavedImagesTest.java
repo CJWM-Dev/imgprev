@@ -77,6 +77,34 @@ class SavedImagesTest {
         assertEquals(List.of("dog"), List.copyOf(SavedImages.load(file).all().keySet()), "saving afterwards works");
     }
 
+    @Test void aFileThatCannotBeKeptAsideIsNotOverwritten() throws IOException {
+        Path file = dir.resolve("imgprev-saved.json"), broken = dir.resolve("imgprev-saved.json.broken");
+        Files.writeString(file, "{\"images\": {\"cat\": ");
+        Files.createDirectory(broken);   // a folder in the way of the copy
+        SavedImages saved = SavedImages.load(file);
+        saved.put("dog", new SavedImages.Entry(IMG, IMG));
+        assertEquals("{\"images\": {\"cat\": ", Files.readString(file));
+        Files.delete(broken);
+        saved.put("bird", new SavedImages.Entry(IMG, IMG));
+        assertEquals("{\"images\": {\"cat\": ", Files.readString(broken), "copied once it can be");
+        assertEquals(List.of("bird", "dog"), List.copyOf(SavedImages.load(file).all().keySet()));
+    }
+
+    @Test void reloadingAnUnreadableFileKeepsWhatWasLoaded() throws IOException {
+        Path file = dir.resolve("imgprev-saved.json");
+        SavedImages saved = fresh();
+        saved.put("cat", new SavedImages.Entry(GIF, GIPHY));
+        Files.writeString(file, "{\"images\": {\"cat\": ");
+        assertFalse(saved.reload());
+        assertEquals(List.of("cat"), List.copyOf(saved.all().keySet()));
+        Files.writeString(file, "{\"images\": {\"dog\": {\"link\": \"%s\"}}}".formatted(IMG));
+        saved.reload();
+        assertEquals(List.of("dog"), List.copyOf(saved.all().keySet()));
+        Files.delete(file);
+        saved.reload();
+        assertTrue(saved.all().isEmpty(), "deleting the file clears them");
+    }
+
     @Test void shortcutsBecomeTokens() {
         SavedImages saved = fresh();
         saved.put("cat", new SavedImages.Entry(GIF, GIPHY));

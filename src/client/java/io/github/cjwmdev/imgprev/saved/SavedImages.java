@@ -1,13 +1,10 @@
 package io.github.cjwmdev.imgprev.saved;
 
-import com.google.gson.JsonParseException;
 import io.github.cjwmdev.imgprev.ImgPrevClient;
 import io.github.cjwmdev.imgprev.config.JsonFile;
 import io.github.cjwmdev.imgprev.token.TokenCodec;
 import java.io.IOException;
-import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.Collections;
 import java.util.Locale;
 import java.util.Map;
@@ -21,9 +18,9 @@ import net.fabricmc.loader.api.FabricLoader;
 import org.jspecify.annotations.Nullable;
 
 /**
- * {@code config/imgprev-saved.json}: images saved with {@code /img save}, by name. Kept apart from imgprev.json so the
- * settings screen and {@code /imgprev reload} never touch it. Names are stored in lower case; each entry keeps the
- * token it was converted to when saved, so sending never waits on a lookup, and the link it came from.
+ * {@code config/imgprev-saved.json}: images saved with {@code /img save}, by name. Kept apart from imgprev.json so
+ * changing a setting never rewrites it, and it can be shared on its own. Names are stored in lower case; each entry keeps
+ * the token it was converted to when saved, so sending never waits on a lookup, and the link it came from.
  */
 public final class SavedImages {
     public static final int MAX_NAME = 32;
@@ -48,37 +45,34 @@ public final class SavedImages {
 
     public static SavedImages load() { return load(path()); }
 
-    /**
-     * A file that can't be read is copied to {@code imgprev-saved.json.broken} first, so the next save can't lose what
-     * was in it. Entries with a bad name are dropped; ones without a usable token get one from their link if it converts
-     * without a lookup, so the file can be written by hand.
-     */
     static SavedImages load(Path p) {
         SavedImages saved = new SavedImages(p);
-        if (!Files.exists(p)) return saved;
+        saved.reload();   // starts empty if the file can't be read
+        return saved;
+    }
+
+    /**
+     * Reads the file again into this object; if it can't be read, the images stay as they are and this returns false.
+     * Entries with a bad name are dropped; ones without a usable token get one from their link if it converts without a
+     * lookup, so the file can be written by hand.
+     */
+    public boolean reload() {
         Contents contents;
-        try {
-            contents = JsonFile.GSON.fromJson(Files.readString(p), Contents.class);
-        } catch (IOException | JsonParseException e) {
-            Path broken = p.resolveSibling(p.getFileName() + ".broken");
-            ImgPrevClient.LOG.warn("Couldn't read {}, copied it to {} and started empty: {}", p, broken.getFileName(), e.toString());
-            try { Files.copy(p, broken, StandardCopyOption.REPLACE_EXISTING); }
-            catch (IOException copy) { ImgPrevClient.LOG.warn("Couldn't copy {}: {}", p, copy.toString()); }
-            return saved;
-        }
-        if (contents == null || contents.images() == null) return saved;
+        try { contents = JsonFile.read(file, Contents.class); } catch (IOException e) { return false; }
+        images.clear();
+        if (contents == null || contents.images() == null) return true;
         contents.images().forEach((rawName, e) -> {
             String name = normalise(rawName);
             if (e == null || nameProblem(name).isPresent()) {
-                ImgPrevClient.LOG.warn("Skipped saved image {} in {}", rawName, p.getFileName());
+                ImgPrevClient.LOG.warn("Skipped saved image {} in {}", rawName, file.getFileName());
                 return;
             }
             String link = e.link() == null ? "" : e.link().strip();
             Optional<String> token = Optional.ofNullable(e.token()).map(String::strip).filter(t -> TokenCodec.decode(t).isPresent()).or(() -> tokenNow(link));
-            if (token.isPresent()) saved.images.put(name, new Entry(token.get(), link.isEmpty() ? token.get() : link));
-            else ImgPrevClient.LOG.warn("Skipped saved image {} in {}: no usable token or link", rawName, p.getFileName());
+            if (token.isPresent()) images.put(name, new Entry(token.get(), link.isEmpty() ? token.get() : link));
+            else ImgPrevClient.LOG.warn("Skipped saved image {} in {}: no usable token or link", rawName, file.getFileName());
         });
-        return saved;
+        return true;
     }
 
     /** {@code input}'s token when it's a token or a link that converts without a lookup. */
@@ -114,12 +108,6 @@ public final class SavedImages {
 
     /** By name, alphabetically. */
     public SortedMap<String, Entry> all() { return Collections.unmodifiableSortedMap(images); }
-
-    /** Reads the file again into this object. */
-    public void reload() {
-        images.clear();
-        images.putAll(load(file).images);
-    }
 
     /**
      * {@code text} with each {@code :name:} of a saved image replaced by its token. Unknown names stay as typed, and

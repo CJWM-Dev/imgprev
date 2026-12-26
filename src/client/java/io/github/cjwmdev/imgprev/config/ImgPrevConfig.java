@@ -1,7 +1,5 @@
 package io.github.cjwmdev.imgprev.config;
 
-import com.google.gson.JsonParseException;
-import io.github.cjwmdev.imgprev.ImgPrevClient;
 import io.github.cjwmdev.imgprev.site.Label;
 import io.github.cjwmdev.imgprev.site.SiteCodec;
 import io.github.cjwmdev.imgprev.site.SiteRegistry;
@@ -10,7 +8,6 @@ import io.github.cjwmdev.imgprev.upload.UploadMode;
 import java.io.IOException;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.ArrayList;
 import java.util.EnumMap;
@@ -125,22 +122,27 @@ public final class ImgPrevConfig {
     public static ImgPrevConfig load() { return load(path()); }
 
     static ImgPrevConfig load(Path p) {
-        boolean exists = Files.exists(p);
-        ImgPrevConfig cfg = null;
-        if (exists) {
-            try { cfg = JsonFile.GSON.fromJson(Files.readString(p), ImgPrevConfig.class); }
-            catch (IOException | JsonParseException e) { ImgPrevClient.LOG.warn("Couldn't read {}, using defaults: {}", p, e.toString()); }
-        }
-        boolean parsed = cfg != null;
-        if (cfg == null) cfg = new ImgPrevConfig();
-        boolean migrated = cfg.migrate();
-        cfg.sanitize();
-        if (!exists || (parsed && migrated)) cfg.save(p);   // never overwrite a file we failed to parse
+        ImgPrevConfig cfg = new ImgPrevConfig();
+        if (!cfg.reload(p)) cfg.configVersion = VERSION;   // starts on the defaults
         return cfg;
     }
 
-    /** Reads the file again into this object, so everything holding it (screens, lambdas) sees the new values. */
-    public void reload() { copyFrom(load()); }
+    /**
+     * Reads the file again into this object, so everything holding it (screens, lambdas) sees the new values. If it can't
+     * be read, the settings stay as they are and this returns false.
+     */
+    public boolean reload() { return reload(path()); }
+
+    boolean reload(Path p) {
+        ImgPrevConfig read;
+        try { read = JsonFile.read(p, ImgPrevConfig.class); } catch (IOException e) { return false; }
+        if (read == null) read = new ImgPrevConfig();
+        boolean migrated = read.migrate();   // true for a new one too, so a missing file is created
+        read.sanitize();
+        copyFrom(read);
+        if (migrated) save(p);
+        return true;
+    }
 
     void copyFrom(ImgPrevConfig other) {
         try {

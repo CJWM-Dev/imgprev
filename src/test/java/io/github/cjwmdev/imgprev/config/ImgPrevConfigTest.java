@@ -168,6 +168,39 @@ class ImgPrevConfigTest {
         assertEquals("{ \"renderEnabled\": fals", Files.readString(file), "the file is left for the player to fix");
     }
 
+    @Test void anUnreadableFileIsKeptAside(@TempDir Path dir) throws IOException {
+        Path file = dir.resolve("imgprev.json");
+        Files.writeString(file, "{ \"renderEnabled\": fals");
+        ImgPrevConfig cfg = ImgPrevConfig.load(file);
+        cfg.maxDrawPx = 99;
+        cfg.save(file);
+        assertEquals("{ \"renderEnabled\": fals", Files.readString(dir.resolve("imgprev.json.broken")), "changing a setting can't lose the old file");
+        assertEquals(99, ImgPrevConfig.load(file).maxDrawPx, "saving afterwards works");
+    }
+
+    @Test void anEarlierCopyIsNotReplaced(@TempDir Path dir) throws IOException {
+        Path file = dir.resolve("imgprev.json");
+        for (String text : new String[] {"{ first", "{ second", "{ first"}) {
+            Files.writeString(file, text);
+            ImgPrevConfig.load(file);
+        }
+        assertEquals("{ first", Files.readString(dir.resolve("imgprev.json.broken")));
+        assertEquals("{ second", Files.readString(dir.resolve("imgprev.json.broken2")));
+        assertFalse(Files.exists(dir.resolve("imgprev.json.broken3")), "the same text isn't copied twice");
+    }
+
+    @Test void reloadingAnUnreadableFileKeepsTheSettings(@TempDir Path dir) throws IOException {
+        Path file = dir.resolve("imgprev.json");
+        ImgPrevConfig cfg = ImgPrevConfig.load(file);
+        cfg.maxDrawPx = 99;
+        Files.writeString(file, "{ \"maxDrawPx\": 64.5 }");
+        assertFalse(cfg.reload(file));
+        assertEquals(99, cfg.maxDrawPx);
+        Files.writeString(file, "{ \"maxDrawPx\": \"64\" }");
+        assertTrue(cfg.reload(file), "a number in quotes is fine");
+        assertEquals(64, cfg.maxDrawPx);
+    }
+
     @Test void oldFilesAreMigratedOnDisk(@TempDir Path dir) throws IOException {
         Path file = dir.resolve("imgprev.json");
         Files.writeString(file, "{\"maxDownloadMB\": 8}");
