@@ -2,15 +2,21 @@ package io.github.cjwmdev.imgprev.image;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpHandler;
 import com.sun.net.httpserver.HttpServer;
+import java.io.BufferedReader;
 import java.io.IOException;
+import java.io.InputStreamReader;
 import java.io.OutputStream;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpTimeoutException;
@@ -65,6 +71,23 @@ class SafeHttpTest {
         if (type != null) ex.getResponseHeaders().set("Content-Type", type);
         ex.sendResponseHeaders(status, length);
         try (OutputStream o = ex.getResponseBody()) { o.write(body); }
+    }
+
+    /** Answers one connection with exactly these bytes, then closes it. */
+    static ServerSocket rawServer(String response) throws IOException {
+        ServerSocket ss = new ServerSocket(0, 0, InetAddress.getLoopbackAddress());
+        SafeHttp.daemon("test-raw").newThread(() -> {
+            try (Socket s = ss.accept()) {
+                BufferedReader in = new BufferedReader(new InputStreamReader(s.getInputStream()));
+                for (String line; (line = in.readLine()) != null && !line.isEmpty(); ) {}
+                s.getOutputStream().write(response.getBytes());
+            } catch (IOException ignored) {}
+        }).start();
+        return ss;
+    }
+
+    static byte[] fetchRaw(ServerSocket raw, int maxBytes) throws Exception {
+        return SafeHttp.fetch(CLIENT, u -> {}, URI.create("http://127.0.0.1:" + raw.getLocalPort() + "/"), maxBytes, "image/", FAST);
     }
 
     void redirect(String path, String to) {
@@ -163,6 +186,46 @@ class SafeHttpTest {
         assertEquals(SafeHttp.BLOCKED, assertThrows(MediaException.class, () -> fetch("/odd", 100)).getMessage());
     }
 
+    // --- Error pages that break off ---
+
+    @Test void errorStatusSurvivesABodyThatStalls() {
+        server.createContext("/gone-stall", ex -> {
+            ex.sendResponseHeaders(404, 100);
+            ex.getResponseBody().write(1);
+            ex.getResponseBody().flush();
+            try { stop.await(30, TimeUnit.SECONDS); } catch (InterruptedException ignored) {}
+        });
+        assertEquals(404, assertThrows(SafeHttp.HttpStatusException.class, () -> fetch("/gone-stall", 100)).status);
+    }
+
+    @Test void errorStatusSurvivesABodyThatIsCutShort() throws Exception {
+        try (ServerSocket raw = rawServer("HTTP/1.1 404 Not Found\r\nContent-Length: 100\r\n\r\nshort")) {
+            assertEquals(404, assertThrows(SafeHttp.HttpStatusException.class, () -> fetchRaw(raw, 1000)).status);
+        }
+    }
+
+    // --- Lengths that lie ---
+
+    @Test void bodyShorterThanDeclaredFails() throws Exception {
+        try (ServerSocket raw = rawServer("HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: 100\r\n\r\nshort")) {
+            IOException e = assertThrows(IOException.class, () -> fetchRaw(raw, 1000));
+            assertFalse(e instanceof MediaException, "worth another try");
+        }
+    }
+
+    @Test void bodyWithoutALengthIsReadToTheEnd() throws Exception {
+        try (ServerSocket raw = rawServer("HTTP/1.1 200 OK\r\nContent-Type: image/png\r\n\r\nhello")) {
+            assertArrayEquals("hello".getBytes(), fetchRaw(raw, 1000));
+        }
+    }
+
+    @Test void malformedLengthFailsPromptly() throws Exception {
+        try (ServerSocket raw = rawServer("HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: many\r\n\r\nhello")) {
+            IOException e = assertThrows(IOException.class, () -> fetchRaw(raw, 1000));
+            assertFalse(e instanceof HttpTimeoutException, e.toString());
+        }
+    }
+
     // --- Stalls ---
 
     @Test void stalledBodyTimesOutInsteadOfHanging() {
@@ -179,6 +242,40 @@ class SafeHttpTest {
         long ms = (System.nanoTime() - t0) / 1_000_000;
         assertEquals("download stalled", e.getMessage());
         assertTrue(ms < 3000, "gave up after " + ms + " ms");
+    }
+
+    /** A server that sends {@code start}, runs {@code then} and goes quiet; the latch opens once the client has closed the connection. */
+    static CountDownLatch stallingServer(ServerSocket ss, String start, Runnable then) {
+        CountDownLatch closed = new CountDownLatch(1);
+        SafeHttp.daemon("test-stall").newThread(() -> {
+            try (Socket s = ss.accept()) {
+                s.getOutputStream().write(start.getBytes());
+                then.run();
+                try { while (s.getInputStream().read() >= 0) {} } catch (IOException reset) {}
+                closed.countDown();
+            } catch (IOException ignored) {}
+        }).start();
+        return closed;
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"", "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: 100\r\n\r\nshort"})
+    void givingUpClosesTheConnection(String start) throws Exception {
+        try (ServerSocket ss = new ServerSocket(0, 0, InetAddress.getLoopbackAddress())) {
+            CountDownLatch closed = stallingServer(ss, start, () -> {});
+            assertThrows(HttpTimeoutException.class, () -> fetchRaw(ss, 1000));
+            assertTrue(closed.await(2, TimeUnit.SECONDS));
+        }
+    }
+
+    @Test void anInterruptedDownloadClosesTheConnection() throws Exception {
+        try (ServerSocket ss = new ServerSocket(0, 0, InetAddress.getLoopbackAddress())) {
+            CountDownLatch closed = stallingServer(ss, "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: 100\r\n\r\nshort",
+                Thread.currentThread()::interrupt);
+            assertThrows(InterruptedException.class, () -> SafeHttp.fetch(CLIENT, u -> {}, URI.create("http://127.0.0.1:" + ss.getLocalPort() + "/"),
+                1000, "image/", new SafeHttp.Timeouts(Duration.ofSeconds(30), Duration.ofSeconds(30), Duration.ofSeconds(30))));
+            assertTrue(closed.await(5, TimeUnit.SECONDS));
+        }
     }
 
     @Test void slowButSteadyBodyIsCappedByTheTotalLimit() {

@@ -95,26 +95,35 @@ public final class SafeHttp {
         throw new MediaException("Too many redirects");
     }
 
-    /** Waits for the response, giving up when its body stalls for {@code idle} or the deadline passes. */
+    /**
+     * Waits for the response, giving up when its body stalls for {@code idle} or the deadline passes. A redirect or
+     * error whose body stalls still counts: only its status and headers matter.
+     */
     private static <T> HttpResponse<T> await(CompletableFuture<HttpResponse<T>> f, AtomicReference<CappedBody> body, Duration idle,
                                              long deadline) throws IOException, InterruptedException {
-        while (true) {
-            try {
-                return f.get(100, TimeUnit.MILLISECONDS);
-            } catch (TimeoutException e) {
-                long now = System.nanoTime();
+        try {
+            while (true) {
                 CappedBody b = body.get();
-                boolean stalled = b != null && now - b.lastProgress > idle.toNanos();
-                if (stalled || now - deadline > 0) {
-                    HttpTimeoutException timeout = new HttpTimeoutException(stalled ? STALLED : TOO_LONG);
-                    if (b != null) b.fail(timeout);
-                    f.cancel(true);
-                    throw timeout;
+                long now = System.nanoTime();
+                // With no body yet, a full idle period is safe to sleep: one that starts meanwhile can't have stalled by then.
+                long idleLeft = idle.toNanos() - (b == null ? 0 : now - b.lastProgress);
+                if (deadline - now <= 0) throw new HttpTimeoutException(TOO_LONG);
+                if (idleLeft <= 0) {
+                    if (b.keep) throw new HttpTimeoutException(STALLED);
+                    b.discard();
+                    idleLeft = idle.toNanos();
                 }
-            } catch (ExecutionException e) {
-                Throwable t = unwrap(e);
-                throw t instanceof IOException io ? io : new IOException(t);
+                try {
+                    return f.get(Math.min(idleLeft, deadline - now), TimeUnit.NANOSECONDS);
+                } catch (TimeoutException e) {
+                    // look again: bytes may have arrived since
+                }
             }
+        } catch (ExecutionException e) {
+            Throwable t = unwrap(e);
+            throw t instanceof IOException io ? io : new IOException(t);
+        } finally {
+            if (!f.isDone()) f.cancel(true);   // closes the connection, also when this thread is interrupted
         }
     }
 
@@ -202,7 +211,11 @@ public final class SafeHttp {
             if (s != null) s.request(1);
         }
 
-        @Override public void onError(Throwable t) { result.completeExceptionally(t); }
+        @Override public void onError(Throwable t) {
+            if (keep) result.completeExceptionally(t);
+            else result.complete(null);   // the status is what counts, not how the rest of its page went
+        }
+
         @Override public void onComplete() { result.complete(keep ? out.toByteArray() : null); }
         @Override public CompletionStage<byte[]> getBody() { return result; }
 
