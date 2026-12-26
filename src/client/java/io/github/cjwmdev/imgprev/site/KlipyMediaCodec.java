@@ -11,7 +11,7 @@ import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /**
- * Klipy CDN addresses, {@code static.klipy.com/ii/{32 hex}/{2 hex}/{2 hex}/{name}.{ext}}: viewers need no API key.
+ * Klipy CDN addresses, {@code static.klipy.com/ii/{32 hex}/{2 hex}/{2 hex}/{name}.{ext}}: no API key needed.
  * Payload: ext code {@code g|w|p|j} + Base62(hash) - Base62(the two 2-hex dirs) - name. static2 mirrors static
  * byte for byte, so everything is rebuilt on static.klipy.com.
  * <p>

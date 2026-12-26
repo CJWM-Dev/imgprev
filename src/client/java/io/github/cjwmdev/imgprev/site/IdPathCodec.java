@@ -15,7 +15,8 @@ import java.util.regex.Pattern;
 /**
  * Hosts whose CDN addresses are {@code {cdnHost}/{id}/{filename}} and serve the file by id alone, ignoring the filename
  * and its extension (Postimages, ImgBB). Payload: the id. Their share pages, {@code {pageHost}/{id}}, use a different
- * id, so {@link LinkConverter} looks up the page's {@code og:image} on the sender's side; viewers need nothing.
+ * id, so {@link LinkConverter} looks up the page's {@code og:image} on the sender's side; whoever reads the
+ * message needs nothing.
  */
 final class IdPathCodec extends BaseCodec {
     static final Pattern ID = Pattern.compile("[A-Za-z0-9]{6,12}");
