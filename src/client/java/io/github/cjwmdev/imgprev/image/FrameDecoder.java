@@ -33,6 +33,11 @@ public final class FrameDecoder {
     static final long MAX_PIXELS = 16L << 20;
     /** Bounds compositing work for long, large animations (frames × canvas pixels). */
     static final long MAX_COMPOSITE_PIXELS = 400_000_000L;
+    /**
+     * An animation that takes longer than this to decode ends there, so one file can't hold up every other preview. It
+     * leaves time for one more slow frame before a whole decode is given up on at 30 s, which would lose every frame.
+     */
+    static final long MAX_DECODE_NANOS = 20_000_000_000L;
     static final int MIN_DELAY_MS = 20, SLOW_DELAY_MS = 100;
     /** Longest a frame shows (dropped frames included), so 240 frames of end times stay well inside an int. */
     static final int MAX_DELAY_MS = 600_000;
@@ -189,7 +194,8 @@ public final class FrameDecoder {
         int[] saved = null;   // the canvas before a restoreToPrevious frame
         List<T> frames = new ArrayList<>();
         int[] delays = new int[keep];
-        for (int i = 0; i < sourceFrames; i++) {
+        long started = System.nanoTime(), decoded = 0;
+        for (int i = 0; i < sourceFrames && !overBudget(decoded, System.nanoTime() - started); i++) {
             BufferedImage img;
             Placement p;
             try {
@@ -199,6 +205,7 @@ public final class FrameDecoder {
                 if (i == 0) throw e;
                 break;   // the end, or a damaged file: keep what decoded
             }
+            decoded += (long) img.getWidth() * img.getHeight();
             if (p.dispose() == Dispose.PREVIOUS) {
                 if (saved == null) saved = new int[canvas.length];
                 System.arraycopy(canvas, 0, saved, 0, canvas.length);
@@ -224,6 +231,12 @@ public final class FrameDecoder {
         int budget = (int) Math.max(1, Math.min(Integer.MAX_VALUE, MAX_COMPOSITE_PIXELS / ((long) cw * ch)));
         return total > 0 ? Math.min(total, budget) : budget;   // total <= 0: unknown, read until it stops
     }
+
+    /**
+     * Stops files made to be slow, whose frames cost far more than the canvas suggests. Frames that fit their canvas
+     * can't use up the pixels, as {@link #sourceFrames} has already limited them.
+     */
+    static boolean overBudget(long decodedPixels, long nanos) { return decodedPixels > MAX_COMPOSITE_PIXELS || nanos > MAX_DECODE_NANOS; }
 
     /** GIF transparency is 1-bit, so blending reduces to copying opaque pixels. */
     static Placement gifPlacement(IIOMetadataNode md) {

@@ -2,6 +2,7 @@ package io.github.cjwmdev.imgprev.image;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -191,6 +192,17 @@ class FrameDecoderTest {
         assertEquals(23, FrameDecoder.sourceFrames(500, 4096, 4096), "400M canvas pixels / 16.7M per frame");
         assertEquals(1, FrameDecoder.sourceFrames(1, 4096, 4096));
         assertEquals(23, FrameDecoder.sourceFrames(-1, 4096, 4096), "unknown length: read up to the budget");
+    }
+
+    @Test void framesBiggerThanTheirCanvasCountInFull() throws IOException {
+        BufferedImage big = new BufferedImage(4096, 4096, BufferedImage.TYPE_BYTE_BINARY);
+        assertEquals(24, animate(1, 1, 100, i -> big).count(), "400M pixels / 16.7M per frame, and the frame that goes over");
+        assertEquals(23, animate(4096, 4096, 100, i -> big).count(), "frames that fit are limited by the canvas alone");
+    }
+
+    @Test void slowDecodesStop() {
+        assertFalse(FrameDecoder.overBudget(FrameDecoder.MAX_COMPOSITE_PIXELS, FrameDecoder.MAX_DECODE_NANOS));
+        assertTrue(FrameDecoder.overBudget(0, FrameDecoder.MAX_DECODE_NANOS + 1));
     }
 
     @Test void bigLongAnimationsShrinkToThePixelBudget() {
