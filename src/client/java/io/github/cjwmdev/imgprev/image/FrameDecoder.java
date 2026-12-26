@@ -93,9 +93,11 @@ public final class FrameDecoder {
             if (!readers.hasNext()) throw new MediaException("Unsupported image format");
             ImageReader reader = readers.next();
             try {
-                reader.setInput(in, false, false);
+                String format = reader.getFormatName().toLowerCase(Locale.ROOT);
+                // Only GIF's metadata is needed. PNG's would be read (and unzipped) first, and any damage there would fail the image.
+                reader.setInput(in, false, !format.equals("gif"));
                 checkSize(reader.getWidth(0), reader.getHeight(0));   // header only, before any pixels are decoded
-                return switch (reader.getFormatName().toLowerCase(Locale.ROOT)) {
+                return switch (format) {
                     case "gif" -> gif(reader, maxW, maxH, sink);
                     case "webp" -> {
                         WebPAnimation anim = WebPAnimation.parse(data);
@@ -103,7 +105,7 @@ public final class FrameDecoder {
                     }
                     case "png" -> {
                         ApngAnimation anim = ApngAnimation.parse(data);
-                        yield anim == null ? still(reader, maxW, maxH, sink) : apng(anim, maxW, maxH, sink);
+                        yield anim == null ? still(reader, maxW, maxH, sink) : apng(reader, anim, maxW, maxH, sink);
                     }
                     default -> still(reader, maxW, maxH, sink);
                 };
@@ -152,14 +154,14 @@ public final class FrameDecoder {
     }
 
     /** Each frame is decoded as a PNG of its own; ImageIO's reader only sees an APNG's default image. */
-    static <T> Frames<T> apng(ApngAnimation anim, int maxW, int maxH, FrameSink<T> sink) throws IOException {
+    static <T> Frames<T> apng(ImageReader reader, ApngAnimation anim, int maxW, int maxH, FrameSink<T> sink) throws IOException {
         List<ApngAnimation.Frame> frames = anim.frames();
         SourceFrames source = i -> {
             ApngAnimation.Frame f = frames.get(i);
             checkSize(f.w(), f.h());
-            BufferedImage img = ImageIO.read(new ByteArrayInputStream(anim.png(i)));
-            if (img == null) throw new IOException("APNG frame " + i + " didn't decode");
-            return img;
+            // Not ImageIO.read, which copies every frame through a temporary file.
+            reader.setInput(new MemoryCacheImageInputStream(new ByteArrayInputStream(anim.png(i))), true, true);
+            return reader.read(0);
         };
         return animate(source, anim.canvasW(), anim.canvasH(), frames.size(), maxW, maxH, sink, i -> {
             ApngAnimation.Frame f = frames.get(i);

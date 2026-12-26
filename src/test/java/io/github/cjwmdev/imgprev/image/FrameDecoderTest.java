@@ -80,6 +80,15 @@ class FrameDecoderTest {
         assertEquals(20, f.h());
     }
 
+    @Test void damagedPngMetadataDoesNotFailTheImage() throws IOException {
+        byte[] png = png(solid(4, 4, RED));
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        out.write(png, 0, 33);   // signature and IHDR
+        ApngAnimation.chunk(out, "tIME", new byte[2]);   // should be 7 bytes
+        out.write(png, 33, png.length - 33);
+        assertEquals(RED, FrameDecoder.decode(out.toByteArray(), 256, 256).frames().getFirst()[0]);
+    }
+
     @Test void fitsTheNarrowerSideOfTheBox() throws IOException {
         FrameDecoder.Frames<int[]> f = FrameDecoder.decode(png(solid(600, 300, RED)), 1024, 100);
         assertEquals(200, f.w());
