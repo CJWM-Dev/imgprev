@@ -218,6 +218,7 @@ class ImageCacheTest {
         assertEquals("Giphy refused the image (HTTP 403) | final", described(gif(1), new SafeHttp.HttpStatusException(403)));
         assertEquals("File too large (over 2 MB) | final", described(gif(1), new java.util.concurrent.CompletionException(SafeHttp.tooLarge(2 << 20))));
         assertEquals("Couldn't read the image | final", described(gif(1), new javax.imageio.IIOException("bad")));
+        assertEquals("Couldn't read the image | final", described(gif(1), new java.util.concurrent.TimeoutException()));
         assertEquals("Couldn't load the image | final", described(gif(1), new IllegalStateException()));
     }
 

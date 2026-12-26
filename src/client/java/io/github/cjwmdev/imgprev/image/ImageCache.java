@@ -17,8 +17,7 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executor;
-import java.util.concurrent.ExecutorService;
-import java.util.concurrent.Executors;
+import java.util.concurrent.TimeoutException;
 import java.util.function.LongSupplier;
 import javax.imageio.IIOException;
 import net.minecraft.client.Minecraft;
@@ -42,7 +41,8 @@ public final class ImageCache {
     static final int MAX_EMPTY = 256;
     /** A preview is loaded again at the bigger size once its pixel box has grown this much (GUI scale, window size). */
     static final double UPGRADE_RATIO = 1.25;
-    static final ExecutorService DECODE = Executors.newSingleThreadExecutor(SafeHttp.daemon("imgprev-decode"));
+    /** A decode still going after 30 s is given up on; the largest GIFs allowed take about 6 s. */
+    static final DecodeThread DECODE = new DecodeThread(30_000);
 
     public static final class Entry {
         private State state = State.LOADING;
@@ -246,12 +246,13 @@ public final class ImageCache {
         }
     }
 
-    /** Download, decode, and copy into native memory; runs on the download and decode pools. */
+    /** Download, decode, and copy into native memory; runs on the download pool and the decode thread. */
     static CompletableFuture<Decoded> download(ResolvedMedia m, int pxW, int pxH) {
         int maxBytes = ImgPrevClient.CONFIG.maxDownloadBytes();
         URI uri;
         try { uri = m.codec().mediaUri(m.payload()); } catch (RuntimeException ex) { return CompletableFuture.failedFuture(ex); }
-        return SafeHttp.get(uri, m.codec().allowedDownloadHosts(), maxBytes, "image/").thenApplyAsync(bytes -> decode(bytes, pxW, pxH), DECODE);
+        return SafeHttp.get(uri, m.codec().allowedDownloadHosts(), maxBytes, "image/")
+            .thenCompose(bytes -> DECODE.submit(() -> decode(bytes, pxW, pxH), d -> AnimatedTexture.close(d.images())));
     }
 
     /** Decodes straight into native images, one frame at a time; nothing is left allocated if it fails partway. */
@@ -295,6 +296,7 @@ public final class ImageCache {
             case UnknownHostException e -> Failure.retry("Couldn't find " + site + ". Check your connection");
             case ConnectException e -> Failure.retry("Couldn't connect to " + site + ". Check your connection");
             case IIOException e -> Failure.permanent("Couldn't read the image");
+            case TimeoutException e -> Failure.permanent("Couldn't read the image");   // the decoder got stuck, and would again
             case IOException e -> Failure.retry("Lost the connection to " + site);
             case InterruptedException e -> Failure.retry("Loading was interrupted");
             case null, default -> Failure.permanent("Couldn't load the image");
