@@ -55,7 +55,7 @@ GuiGraphicsExtractor#componentHoverEffect(Lnet/minecraft/client/gui/Font;Lnet/mi
 ```
 
 Chosen approach: inside the injection, don't blit directly. `componentHoverEffect` runs *before* the `nextStratum()` that lifts tooltips above screen content. Instead call
-`setTooltipForNextFrame(font, List.of(), Optional.of(new ImageTooltipData(media)), mx, my)` and map `ImageTooltipData` → a `ClientTooltipComponent` via Fabric's `ClientTooltipComponentCallback` (item 8). That gets vanilla positioning/screen clamping (`DefaultTooltipPositioner`), the tooltip background, and the top stratum for free. (This is the handoff's listed fallback, promoted to primary.) Loading / error states use `setTooltipForNextFrame(font, Component, mx, my)`.
+`setTooltipForNextFrame(font, List.of(), Optional.of(new ImageTooltipData(media)), mx, my)` and map `ImageTooltipData` → a `ClientTooltipComponent` via Fabric's `ClientTooltipComponentCallback` (item 8). That gets vanilla positioning/screen clamping (`DefaultTooltipPositioner`), the tooltip background, and the top stratum for free. (This is the handoff's listed fallback, promoted to primary. As of 2026-12-26 the data and the component are one record, `ImageTooltip.Preview`.) Loading / error states use `setTooltipForNextFrame(font, Component, mx, my)`.
 
 Hover only exists while the chat screen is open; unfocused HUD chat uses `HoveredTextEffects.NONE`.
 
@@ -133,7 +133,7 @@ AWT: the client's `Main` sets `java.awt.headless=true` unconditionally, so `java
 - The reader is registered by hand (`IIORegistry#registerServiceProvider(new WebPImageReaderSpi())` in `FrameDecoder`'s static init); ImageIO's own plugin scan isn't reliable for jars nested in a mod.
 - For animated files `getWidth(i)`/`getHeight(i)`/`read(i)` give each frame's **sub-rectangle**, not the composited canvas. The reader parses ANMF offset, duration and blend/dispose flags but doesn't expose them ("TODO" in `WebPImageReader`), and ignores ANIM. `WebPAnimation` reads those RIFF chunks itself; `FrameDecoder.animate` composites (source-over or replace, dispose to transparent) with the same frame-dropping as GIF.
 - Checked with lossless fixtures built in the unit tests (`TestWebP`), a real lossy+alpha animated sample (gstatic.com/webp/animated/1.webp: 100 frames × 100 ms on 400×300, all frames clean), and an in-game decode in `ChatPreviewClientGameTest`.
-- Not exercised: launching the packaged jar itself (Loom 1.17 has no production-run task), so nested-jar loading relies on Fabric Loader's standard jar-in-jar handling.
+- Not exercised: launching the packaged jar itself (Loom 1.17 has no production-run task), so nested-jar loading relies on Fabric Loader's standard jar-in-jar handling. (2026-12-26: Loom 1.17.21 does have such a task, `net.fabricmc.loom.task.prod.ClientProductionRunTask`; it isn't set up here, so the packaged jar is still not exercised.)
 - License: BSD-3-Clause; the jars carry no license file, so its text ships as `META-INF/licenses/TwelveMonkeys-LICENSE.txt`.
 
 ## Discord stickers and APNG (checked 2026-10-28)
@@ -192,7 +192,7 @@ Looked for a way to turn `klipy.com/gifs/{slug}` into a CDN address without a ke
 | Discord | Unknown emoji → 404 JSON; unsigned attachment URL → 404, as expected. |
 | Postimages | Checked 2026-10-28, reachable from GB. `i.postimg.cc/{8-char id}/{name}` serves the file by id alone: any filename and any extension (`x.png`, `i.gif`, `….jpg` for a PNG) give identical bytes with the real content type. Unknown id → **404 `image/png`** placeholder. Share pages `postimg.cc/{id}` answer the ImgPrev UA with 200 HTML (no bot check); the page id differs from the CDN id, and `<meta property="og:image">` names the full-size CDN address. `www.postimg.cc` and a trailing slash 301 to the bare page. An unknown page id answers 200 with no `og:image`. |
 | ImgBB | Checked 2026-10-28, reachable from GB. `i.ibb.co/{8-char id}/{name}` behaves like Postimages (filename and extension ignored; a bare `/{id}/` or `/{id}/i` with no extension 404s). Unknown or deleted id → **404 `image/png`**. Share pages `ibb.co/{id}` answer 200 HTML; the page id is the *thumbnail's* CDN id, and `og:image` names the full-size one (780×521 vs a 4 KB thumb for `S7csSRwd`). `www.ibb.co` and a trailing slash 301. Bursts of requests get **503 `image/png`** on `i.ibb.co` at random (2026-10-28); the same links load when spaced ~3 s apart. |
-| Catbox | Checked 2026-10-28, reachable from GB. `files.catbox.moe/{6 lowercase/digits}.{ext}` is case-sensitive in both id and extension, and a different extension (or none) → 404 HTML, so tokens keep the exact extension. `litter.catbox.moe` (temporary uploads) isn't supported. |
+| Catbox | Checked 2026-10-28, reachable from GB. `files.catbox.moe/{6 lowercase/digits}.{ext}` is case-sensitive in both id and extension, and a different extension (or none) → 404 HTML, so tokens keep the exact extension. `litter.catbox.moe` (temporary uploads) wasn't supported at the time; it has been since 1.1.0, with the same link form and its own site code `l` (noted 2026-12-26). |
 | Reddit | Not added. `i.redd.it` is reachable (unknown id → 404 `image/png`), but reddit.com pages give no image links to a non-browser client, so no real upload could be checked. |
 
 ## Token v2 (checked 2026-10-28)
@@ -218,6 +218,7 @@ The ASCII left over (`- _ ! ? , ; = + ( ) |`, 73 characters with Base62) would s
 ## Releases (checked 2026-10-27)
 
 - `.github/workflows/build.yml`: after the build job passes on a push to `main`, the release job reads `mod_version` from gradle.properties and, if there's no `v{version}` release yet, runs `gh release create v{version} build/libs/imgprev-{version}.jar --title "ImgPrev {version}" --target $GITHUB_SHA --generate-notes` with the jar the build job uploaded. Same scheme as the author's Bazaar Assist repo: bumping the version is what publishes a release; other pushes leave releases alone.
+- Changed since (noted 2026-12-26): there is one build job and one jar per Minecraft version, `imgprev-{version}+{mc}.jar`, and the release gets all of them, or isn't made if any build fails. `gh release create` uploads to a draft and then publishes it; a draft left by a run that was stopped is finished by the next one. Only drafts by `github-actions[bot]`, the author GitHub gives this workflow's releases, are finished; a draft by anyone else is left for them to publish, and no second release is made.
 - Action versions current on 2026-10-27: `actions/checkout@v7`, `actions/setup-java@v6`, `gradle/actions@v6`, `actions/upload-artifact@v7`, `actions/download-artifact@v8` (artifacts v4+ share one backend, so v7 uploads download with v8).
 
 ## Downloads and decoding (checked 2026-10-28)

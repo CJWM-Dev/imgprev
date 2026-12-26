@@ -25,7 +25,7 @@ Tokens look like `<~GXJtM2nNFCzT3etvzOBK~>`. They contain no links, so chat filt
 ## Installation
 
 1. Install [Fabric Loader](https://fabricmc.net/use/) 0.19.3 or newer for Minecraft 26.2 or 26.3.
-2. Put [Fabric API](https://modrinth.com/mod/fabric-api) in your `mods` folder: 0.161.0+26.2 for Minecraft 26.2, or 0.166.2+26.3 for 26.3.
+2. Put [Fabric API](https://modrinth.com/mod/fabric-api) in your `mods` folder: 0.161.0+26.2 or newer for Minecraft 26.2, or 0.166.2+26.3 or newer for 26.3.
 3. Download the jar for your Minecraft version from the [releases page](https://github.com/CJWM-Dev/imgprev/releases) and put it in your `mods` folder: `imgprev-<version>+26.2.jar` for 26.2, or `imgprev-<version>+26.3.jar` for 26.3.
 4. Optional, for the settings screen: add [Cloth Config](https://modrinth.com/mod/cloth-config) (26.2.155 for 26.2, 26.3.159 for 26.3). Add [Mod Menu](https://modrinth.com/mod/modmenu) (20.0.3 for 26.2, 21.0.1 for 26.3) to open it from the Mods list as well.
 
@@ -35,11 +35,11 @@ Requires Java 25.
 
 **Sending an image:** Use `/imglink <link>` to copy a token to your clipboard, or `/imglink chat <link>` to put the token straight into the chat box. If auto-convert is on, you can just paste a link and press Enter.
 
-**Saved images:** Keep the GIFs you use most under short names. They're stored in `config/imgprev-saved.json`, which you can back up or give to a friend.
+**Saved images:** Keep the GIFs you use most under short names. They're stored in `config/imgprev-saved.json`, which you can back up or give to a friend. After changing that file while the game is running, type `/imgprev reload`.
 
 | Command | What it does |
 |---|---|
-| `/img save <name> <link>` | Save an image. Leave out the link to use the one you copied. Names use letters, numbers, `_` and `-`, and capitals don't matter |
+| `/img save <name> <link>` | Save an image. Leave out the link to use the one you copied. Names use up to 32 letters, numbers, `_` and `-`, and capitals don't matter |
 | `/img <name>` | Put the saved image in the chat box, ready to send |
 | `/img` or `/img list` | List your saved images. Hover one to preview it, or click it to put it in the chat box |
 | `/img remove <name>` | Delete a saved image |
@@ -59,7 +59,7 @@ Uploads are anonymous and need no account. **Anyone with the link can see an upl
 
 **Upload every screenshot:** turn on "Upload every screenshot" in the same place, or type `/imgprev uploads auto on`. Each screenshot you take is then uploaded straight away and its link copied to your clipboard, ready to paste anywhere. Click **[Put in chat]** on the message to send it as a token instead. This is off by default, since anyone with the link can see the screenshot.
 
-Only images in your screenshots folder can be uploaded. Screenshots over 8 MB are scaled down and sent as JPEG. Players need ImgPrev 1.1.0 or newer to preview temporary uploads; Catbox uploads also work for 1.0.
+Only images in your screenshots folder can be uploaded. Screenshots over 8 MB are scaled down and sent as JPEG; GIF and WebP files over 8 MB can't be uploaded. Players need ImgPrev 1.1.0 or newer to preview temporary uploads; Catbox uploads also work for 1.0.
 
 **Settings:** Type `/imgprev settings` to open the settings screen (needs Cloth Config), or open it from Mod Menu. Type `/imgprev` for the current status. Useful commands:
 
@@ -75,6 +75,7 @@ Only images in your screenshots folder can be uploaded. Screenshots over 8 MB ar
 | `/imgprev colour reset` | Put every label colour back to its default |
 | `/imgprev scale <25-400>` | Make previews bigger or smaller, as a percentage |
 | `/imgprev cache clear` | Free the image cache |
+| `/imgprev reload` | Read the settings and saved images from their files again |
 
 **Images in chat:** `/imgprev chatimages on` (or "Show images in chat" in the settings screen) draws images in chat under their message instead of only on hover. They're shrunk to 5 chat lines tall by default (`/imgprev chatimages <2-20>` changes it), animate, fade out with their message, and scroll with chat. Hover one with chat open to see it full size. Up to 4 images show per message. This is off by default because **every image downloads as soon as it appears**, so its site sees your IP address even if you never look. Image space counts toward chat's 100-line history, so less older chat stays scrollable.
 
@@ -82,7 +83,8 @@ Only images in your screenshots folder can be uploaded. Screenshots over 8 MB ar
 
 | Control | What it does |
 |---|---|
-| Scroll wheel, or `+` / `-` | Zoom in or out, towards the cursor |
+| Scroll wheel | Zoom in or out, towards the cursor |
+| `+` / `-` | Zoom in or out, towards the middle of the screen |
 | Drag, or the arrow keys | Move around a zoomed-in image |
 | Double-click | Zoom in to real size, or back out to the whole image |
 | `0` or `R` | Back to the whole image |
@@ -107,7 +109,7 @@ These are adjustable in the settings screen:
 ./gradlew build
 ```
 
-The jar is written to `build/libs/`. Unit tests run as part of the build. The in-game tests need a display and the live sites, so run them separately with `./gradlew runClientGameTest`. Add `-Poffline` to skip the checks that download from the image sites.
+The jar is written to `build/libs/`. Unit tests run as part of the build, which also compiles the in-game tests. Those need a display and the live sites, so run them separately with `./gradlew runClientGameTest`. Add `-Poffline` to skip the checks that download from the image sites.
 
 That builds for Minecraft 26.2. Add `-Pmc=26.3` to any of these commands to build or test for 26.3 instead. Both jars come from the same source. Each Minecraft version has a file in `versions/` listing its Minecraft, Fabric API, Mod Menu and Cloth Config versions, and CI builds every version listed there and attaches all the jars to each release. To add a Minecraft version, add a file for it.
 
@@ -117,7 +119,7 @@ That builds for Minecraft 26.2. Add `-Pmc=26.3` to any of these commands to buil
 |---|---|---|
 | Minecraft 26.2 or 26.3 | yes | Each has its own jar |
 | Fabric Loader 0.19.3+ | yes | |
-| Fabric API 0.161.0+26.2 or 0.166.2+26.3 | yes | |
+| Fabric API 0.161.0+26.2 or 0.166.2+26.3, or newer | yes | |
 | Java 25 | yes | |
 | Mod Menu 20.0.3 (26.2) or 21.0.1 (26.3) | no | Opens the settings screen from the Mods list |
 | Cloth Config 26.2.155 (26.2) or 26.3.159 (26.3) | no | Needed for the settings screen |
