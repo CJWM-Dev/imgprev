@@ -3,7 +3,7 @@
   "id": "imgprev",
   "version": "${version}",
   "name": "ImgPrev",
-  "description": "Hover previews for image tokens in chat.",
+  "description": "Share images and GIFs in chat as short tokens, and hover to preview them.",
   "authors": ["ElongateArms"],
   "contact": {
     "homepage": "https://github.com/CJWM-Dev/imgprev",
