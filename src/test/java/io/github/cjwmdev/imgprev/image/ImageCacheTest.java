@@ -181,7 +181,29 @@ class ImageCacheTest {
         assertEquals(ImageCache.State.READY, e.state());
         assertFalse(e.texture().released());
         cache.getOrStart(gif(1), 256, 256, 2);
-        assertEquals(2, loads.size(), "not retried at that size");
+        assertEquals(2, loads.size(), "not retried straight away");
+    }
+
+    @Test void aFailedReloadIsTriedAgainLater() {
+        hover(1);
+        loads.get(0).future().complete(decoded(256, 128, 1000, 500));
+        cache.getOrStart(gif(1), 256, 256, 2);
+        loads.get(1).future().completeExceptionally(new HttpTimeoutException("x"));
+        now.addAndGet(ImageCache.RETRY_MS);
+        cache.getOrStart(gif(1), 256, 256, 2);
+        assertEquals(3, loads.size(), "it might work now");
+        loads.get(2).future().completeExceptionally(new SafeHttp.HttpStatusException(404));
+        now.addAndGet(10 * ImageCache.RETRY_MS);
+        cache.getOrStart(gif(1), 256, 256, 2);
+        assertEquals(3, loads.size(), "the image is gone, so never again");
+        assertEquals(ImageCache.State.READY, hover(1).state());
+    }
+
+    @Test void noReloadForABiggerBoxThatMakesTheImageSmaller() {
+        cache.getOrStart(gif(1), 320, 45, 1, false);   // a wide banner in chat
+        loads.get(0).future().complete(decoded(320, 32, 1000, 100));
+        hover(1);   // 256×256: taller, but the banner would only be 256×26 in it
+        assertEquals(1, loads.size());
     }
 
     @Test void failedEntriesAreCapped() {

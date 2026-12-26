@@ -55,6 +55,8 @@ public final class ImageCache {
         private int srcW, srcH;
         private @Nullable Box box;
         private boolean upgrading;
+        /** After loading it bigger failed: when to try that again. */
+        private long upgradeAfter = Long.MIN_VALUE;
         /** Whether a failure is worth trying again; and which try this is, from 1. */
         private boolean retryable;
         private int attempt = 1;
@@ -127,7 +129,7 @@ public final class ImageCache {
             entries.putLast(key, e);   // now the most recently hovered
             boolean retry = secondsUntilRetry(e) == 0;
             if (!retry) {
-                if (upgrade && wantsUpgrade(e, box) && loading < MAX_LOADING) {
+                if (upgrade && loading < MAX_LOADING && wantsUpgrade(e, box) && clock.getAsLong() >= e.upgradeAfter) {
                     e.upgrading = true;
                     start(m, new Entry(), e, box);
                 }
@@ -157,13 +159,13 @@ public final class ImageCache {
         usedBytes = 0;
     }
 
-    /** Bigger box than it was decoded for, and the box (not the source size or the pixel budget) was what limited it. */
+    /** Bigger box than it was decoded for, which the image would fill better, and the pixel budget wasn't what limited it. */
     static boolean wantsUpgrade(Entry e, Box box) {
         if (e.state != State.READY || e.upgrading || e.texture == null || e.box == null) return false;
         if (box.pxW() < e.box.pxW() * UPGRADE_RATIO && box.pxH() < e.box.pxH() * UPGRADE_RATIO) return false;
         int[] fitted = FrameDecoder.fit(e.srcW, e.srcH, e.box.pxW(), e.box.pxH());
-        boolean boxLimited = fitted[0] < e.srcW || fitted[1] < e.srcH;
-        return boxLimited && e.texture.textureW() == fitted[0];
+        int[] bigger = FrameDecoder.fit(e.srcW, e.srcH, box.pxW(), box.pxH());   // smaller if only the other side of the box grew
+        return (bigger[0] > fitted[0] || bigger[1] > fitted[1]) && e.texture.textureW() == fitted[0];
     }
 
     /** Whole seconds until a failed load is tried again (0: now); -1 when it failed for good or hasn't failed. */
@@ -194,12 +196,12 @@ public final class ImageCache {
             return;
         }
         if (err != null || d == null) {
-            if (replacing != null) {   // keep the smaller preview; don't try again at this size
+            Failure failure = describe(m, err);
+            if (replacing != null) {   // keep the smaller preview
                 replacing.upgrading = false;
-                replacing.box = box;
+                replacing.upgradeAfter = failure.retry() ? clock.getAsLong() + RETRY_MS : Long.MAX_VALUE;
                 return;
             }
-            Failure failure = describe(m, err);
             target.state = State.FAILED;
             target.error = failure.message();
             target.retryable = failure.retry();
