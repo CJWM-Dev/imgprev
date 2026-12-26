@@ -2,15 +2,19 @@ package io.github.cjwmdev.imgprev.image;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertNotNull;
 import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import io.github.cjwmdev.imgprev.image.TestWebP.Frame;
 import java.io.IOException;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.Arrays;
+import java.util.HexFormat;
 import javax.imageio.IIOException;
 import org.junit.jupiter.api.Test;
 
@@ -93,6 +97,34 @@ class WebPDecodeTest {
             byte[] data = Arrays.copyOf(full, cut);
             assertThrows(IIOException.class, () -> FrameDecoder.decode(data, 256, 256), "cut at " + cut);
         }
+    }
+
+    /** Found by damaging small WebPs at random: the reader never comes back from it. */
+    static final String LOOPING = "524946466400000057454250565038580a000000120000000f00000f0000414e494d06000000000000000000414e4d4638000000000000"
+        + "0000000f00000f0000640000005650384c200000002f0fc003045bfab390c281dff660da10892973c64b4dee0f47c4bc861535e02b";
+    /** The same for a still that is cut off a byte short, which is allowed to run until its time is up. */
+    static final String LOOPING_CUT_OFF = "524946461a000000574542505650384c0d0000002f00000010071063ff8888fe07";
+
+    @Test void aWholeFileThatWouldLoopForeverIsRejectedAtOnce() {
+        byte[] data = HexFormat.of().parseHex(LOOPING);
+        assertTimeoutPreemptively(Duration.ofSeconds(10),
+            () -> assertThrows(IIOException.class, () -> FrameDecoder.decode(data, 256, 256)));
+    }
+
+    @Test void interruptingTheThreadEndsALoop() throws InterruptedException {
+        byte[] data = HexFormat.of().parseHex(LOOPING_CUT_OFF);
+        Thread t = Thread.ofPlatform().daemon().start(() -> assertThrows(IIOException.class, () -> FrameDecoder.decode(data, 256, 256)));
+        t.join(300);
+        assertTrue(t.isAlive(), "it does loop");
+        t.interrupt();
+        t.join(10_000);
+        assertFalse(t.isAlive());
+    }
+
+    /** One colour takes no bits per pixel, so the whole image is read at the very end of the data. */
+    @Test void bigSolidImagesAreQuick() {
+        byte[] data = TestWebP.still(4096, 4096, RED);
+        assertTimeoutPreemptively(Duration.ofSeconds(15), () -> assertEquals(RED, FrameDecoder.decode(data, 256, 256).frames().getFirst()[0]));
     }
 
     /** The reader throws a NullPointerException for frame data with an ALPH chunk in a file that says it has no alpha. */

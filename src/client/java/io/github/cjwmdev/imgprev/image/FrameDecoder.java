@@ -5,6 +5,10 @@ import java.awt.image.BufferedImage;
 import java.awt.image.DataBufferByte;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.SequenceInputStream;
+import java.nio.ByteBuffer;
+import java.nio.ByteOrder;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.Iterator;
@@ -82,6 +86,43 @@ public final class FrameDecoder {
     @FunctionalInterface
     interface SourceFrames { BufferedImage read(int index) throws IOException; }
 
+    /**
+     * The data as the readers see it. Damaged files can send a reader into a loop that Java can't stop from outside, but
+     * one that keeps reading is stopped from here once the decode is out of time or its thread is interrupted.
+     */
+    static final class Input extends MemoryCacheImageInputStream {
+        private final boolean failAtEnd;
+        private final long started = System.nanoTime();
+        private int reads;
+
+        Input(InputStream data, boolean failAtEnd) {
+            super(data);
+            this.failAtEnd = failAtEnd;
+        }
+
+        /**
+         * TwelveMonkeys' bit reader ignores the EOFException at the end of the data and hands out old bits instead, for
+         * ever if need be. A whole file never needs more than it has, so running out of it is an error (one that isn't
+         * ignored) once there are spare bytes for looking ahead. A cut-off file may show what's there, so it has only
+         * the time limit.
+         */
+        static Input webp(byte[] data) {
+            InputStream in = new ByteArrayInputStream(data);
+            long size = 8 + Integer.toUnsignedLong(ByteBuffer.wrap(data).order(ByteOrder.LITTLE_ENDIAN).getInt(4));   // from the RIFF header
+            return data.length < size ? new Input(in, false) : new Input(new SequenceInputStream(in, new ByteArrayInputStream(new byte[16])), true);
+        }
+
+        @Override public int read() throws IOException { return check(super.read()); }
+        @Override public int read(byte[] b, int off, int len) throws IOException { return check(super.read(b, off, len)); }
+
+        private int check(int n) throws IIOException {
+            if (n < 0 && failAtEnd) throw new IIOException("The image data ends too soon");
+            if ((++reads & 0xFF) == 0 && (Thread.currentThread().isInterrupted() || System.nanoTime() - started > MAX_DECODE_NANOS))
+                throw new IIOException("Decoding took too long");
+            return n;
+        }
+    }
+
     /** Frames as ARGB {@code int[]}s. */
     public static Frames<int[]> decode(byte[] data, int maxW, int maxH) throws IOException {
         return decode(data, maxW, maxH, (px, w, h) -> px);
@@ -89,14 +130,14 @@ public final class FrameDecoder {
 
     /** Fails only with a {@link MediaException} or an {@link IIOException}, however broken the data is. */
     public static <T> Frames<T> decode(byte[] data, int maxW, int maxH, FrameSink<T> sink) throws IOException {
-        try (ImageInputStream in = new MemoryCacheImageInputStream(new ByteArrayInputStream(data))) {
+        try (ImageInputStream in = new Input(new ByteArrayInputStream(data), false)) {
             Iterator<ImageReader> readers = ImageIO.getImageReaders(in);
             if (!readers.hasNext()) throw new MediaException("Unsupported image format");
             ImageReader reader = readers.next();
             try {
                 String format = reader.getFormatName().toLowerCase(Locale.ROOT);
                 // Only GIF's metadata is needed. PNG's would be read (and unzipped) first, and any damage there would fail the image.
-                reader.setInput(in, false, !format.equals("gif"));
+                reader.setInput(format.equals("webp") ? Input.webp(data) : in, false, !format.equals("gif"));
                 checkSize(reader.getWidth(0), reader.getHeight(0));   // header only, before any pixels are decoded
                 return switch (format) {
                     case "gif" -> gif(reader, maxW, maxH, sink);
