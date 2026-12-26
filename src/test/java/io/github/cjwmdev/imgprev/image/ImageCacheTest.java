@@ -212,6 +212,8 @@ class ImageCacheTest {
         assertEquals("Lost the connection to Giphy | retry", described(gif(1), new java.io.IOException("Connection reset")));
         assertEquals("Giphy is limiting requests | retry", described(gif(1), new SafeHttp.HttpStatusException(429)));
         assertEquals("Giphy is having problems (HTTP 503) | retry", described(gif(1), new SafeHttp.HttpStatusException(503)));
+        assertEquals("Couldn't start loading the image | retry", described(gif(1), new java.util.concurrent.RejectedExecutionException()));
+        assertEquals("Not enough memory to load the image | retry", described(gif(1), new OutOfMemoryError("unable to create native thread")));
         // Won't
         assertEquals("Discord link expired | final", described(discord, new SafeHttp.HttpStatusException(403)));
         assertEquals("Image not found | final", described(gif(1), new SafeHttp.HttpStatusException(404)));

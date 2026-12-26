@@ -17,6 +17,7 @@ import java.util.Map;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.Executor;
+import java.util.concurrent.RejectedExecutionException;
 import java.util.concurrent.TimeoutException;
 import java.util.function.LongSupplier;
 import javax.imageio.IIOException;
@@ -297,6 +298,8 @@ public final class ImageCache {
             case ConnectException e -> Failure.retry("Couldn't connect to " + site + ". Check your connection");
             case IIOException e -> Failure.permanent("Couldn't read the image");
             case TimeoutException e -> Failure.permanent("Couldn't read the image");   // the decoder got stuck, and would again
+            case RejectedExecutionException e -> Failure.retry("Couldn't start loading the image");
+            case OutOfMemoryError e -> Failure.retry("Not enough memory to load the image");   // for its thread or its pixels
             case IOException e -> Failure.retry("Lost the connection to " + site);
             case InterruptedException e -> Failure.retry("Loading was interrupted");
             case null, default -> Failure.permanent("Couldn't load the image");
