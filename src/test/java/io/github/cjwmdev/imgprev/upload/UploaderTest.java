@@ -30,6 +30,7 @@ import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
 import net.minecraft.server.Bootstrap;
 import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Assumptions;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 
@@ -140,11 +141,28 @@ class UploaderTest {
 
         assertEquals(List.of("new.jpg", "old.png"), Uploader.images(shots), "newest first, images only");
         assertTrue(Uploader.find(shots, "old.png").isPresent());
-        for (String bad : new String[] {"notes.txt", "sub/inner.png", "sub\\inner.png", "../outside.png", "..", "missing.png", "",
+        for (String bad : new String[] {"notes.txt", "sub/inner.png", "sub\\inner.png", "../outside.png", "..", "missing.png", "", "a\0.png",
                 dir.resolve("outside.png").toString(), "C:outside.png"}) {
             assertTrue(Uploader.find(shots, bad).isEmpty(), bad);
         }
         assertEquals(List.of(), Uploader.images(dir.resolve("none")), "no folder yet");
+    }
+
+    @Test void linksToFilesElsewhereAreNotSent() throws IOException {
+        Path secret = Files.write(dir.resolve("secret.png"), png(2, 2, false));
+        Path shots = Files.createDirectories(dir.resolve("screenshots"));
+        Path linkedFolder = dir.resolve("linked");
+        try {
+            Files.createSymbolicLink(shots.resolve("link.png"), secret);
+            Files.createSymbolicLink(linkedFolder, shots);
+        } catch (IOException | UnsupportedOperationException e) {
+            Assumptions.abort("no symbolic links here (Windows needs a permission for them)");
+        }
+        assertTrue(Uploader.find(shots, "link.png").isEmpty());
+        assertEquals(List.of(), Uploader.images(shots), "nor is it the newest screenshot");
+
+        Files.write(shots.resolve("real.png"), png(2, 2, false));
+        assertTrue(Uploader.find(linkedFolder, "real.png").isPresent(), "a screenshots folder shared between installs still works");
     }
 
     @Test void refusalsExplainServerTroubleWithoutQuotingErrorPages() {

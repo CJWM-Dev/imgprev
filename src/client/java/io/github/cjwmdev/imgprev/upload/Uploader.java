@@ -19,6 +19,7 @@ import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
+import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.time.Duration;
@@ -78,7 +79,7 @@ public final class Uploader {
     /** Image files directly in {@code dir}, newest first; empty if there's no such folder yet. */
     public static List<String> images(Path dir) {
         try (Stream<Path> files = Files.list(dir)) {
-            return files.filter(p -> extension(p.getFileName().toString()).isPresent() && Files.isRegularFile(p))
+            return files.filter(p -> extension(p.getFileName().toString()).isPresent() && isOwnFile(p))
                 .sorted(Comparator.comparing(Uploader::modified).reversed())
                 .map(p -> p.getFileName().toString()).toList();
         } catch (IOException e) {
@@ -90,11 +91,21 @@ public final class Uploader {
         try { return Files.getLastModifiedTime(p); } catch (IOException e) { return FileTime.fromMillis(0); }
     }
 
-    /** {@code name} in {@code dir}, only if it's an image file directly inside it: never another folder, "..", or another kind of file. */
+    /** A file kept in the folder itself: a link's contents are somewhere else, and may not be a screenshot at all. */
+    private static boolean isOwnFile(Path p) { return Files.isRegularFile(p) && !Files.isSymbolicLink(p); }
+
+    /**
+     * {@code name} in {@code dir}, only if it's an image file directly inside it: never another folder, "..", a link to
+     * somewhere else, or another kind of file.
+     */
     public static Optional<Path> find(Path dir, String name) {
         if (name.isBlank() || name.contains("/") || name.contains("\\") || name.contains(":") || extension(name).isEmpty()) return Optional.empty();
-        Path folder = dir.toAbsolutePath().normalize(), p = folder.resolve(name).normalize();
-        return folder.equals(p.getParent()) && Files.isRegularFile(p) ? Optional.of(p) : Optional.empty();
+        try {
+            Path folder = dir.toAbsolutePath().normalize(), p = folder.resolve(name).normalize();
+            return folder.equals(p.getParent()) && isOwnFile(p) ? Optional.of(p) : Optional.empty();
+        } catch (InvalidPathException e) {   // characters no file name can have here, such as ? on Windows
+            return Optional.empty();
+        }
     }
 
     static Optional<String> extension(String name) {
