@@ -20,7 +20,6 @@ import java.util.regex.Pattern;
 final class TenorMediaCodec extends BaseCodec {
     static final Pattern KEY = Pattern.compile("[A-Za-z0-9_-]{8,32}");
     static final Pattern PATH = Pattern.compile("^(?i:/m)?/([A-Za-z0-9_-]{8,32})/[^/]+\\.((?i:gif|mp4))$");
-    static final String KEY_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
     /** Key endings that pick a rendition: the 220 px medium GIF and the full-size one. */
     static final String MEDIUM = "AAAAM", FULL = "AAAAC";
     /** Key ending of the MP4 rendition (Discord's proxy links to it); its post is previewed as the full-size GIF. */
@@ -66,15 +65,12 @@ final class TenorMediaCodec extends BaseCodec {
     /** Flag 0: a full-size GIF key as its post id. Flag 1: any other key, character by character. */
     @Override public String compact(String key) {
         Optional<BigInteger> id = postId(key).filter(i -> fullGif(i).equals(key));
-        Mixed m = id.isPresent() ? new Mixed().putBits(id.get(), 64).put(0, 2) : new Mixed().putString(key, KEY_CHARS, 8, 32).put(1, 2);
+        Mixed m = id.isPresent() ? new Mixed().putBits(id.get(), 64).put(0, 2) : new Mixed().putString(key, BASE64URL, 8, 32).put(1, 2);
         return m.toBase62();
     }
 
     @Override public Optional<String> expand(String s) {
-        return Mixed.fromBase62(s).flatMap(m -> {
-            String key = m.take(2) == 0 ? fullGif(m.takeBits(64)) : m.takeString(KEY_CHARS, 8, 32);
-            return m.isEmpty() ? Optional.of(key) : Optional.empty();
-        });
+        return unpack(s, m -> m.take(2) == 0 ? fullGif(m.takeBits(64)) : m.takeString(BASE64URL, 8, 32));
     }
 
     /** Tenor ignores the filename; the key's suffix selects the rendition, and medium GIFs are swapped for full-size ones. */

@@ -14,7 +14,6 @@ import java.util.regex.Pattern;
 final class FxTwitterGifCodec extends BaseCodec {
     static final Pattern ID = Pattern.compile("[A-Za-z0-9_-]{8,32}");
     static final Pattern PATH = Pattern.compile("^/tweet_video/(" + ID.pattern() + ")\\.webp$");
-    static final String ID_CHARS = "ABCDEFGHIJKLMNOPQRSTUVWXYZabcdefghijklmnopqrstuvwxyz0123456789-_";
     private static final Set<String> HOSTS = Set.of("gif.fxtwitter.com");
 
     FxTwitterGifCodec() { super('f', "fxtwitter", "FixTweet", Label.GIF, HOSTS, HOSTS); }
@@ -26,14 +25,8 @@ final class FxTwitterGifCodec extends BaseCodec {
         return m.matches() ? Optional.of(m.group(1)) : Optional.empty();
     }
 
-    @Override public String compact(String id) { return new Mixed().putString(id, ID_CHARS, 8, 32).toBase62(); }
-
-    @Override public Optional<String> expand(String s) {
-        return Mixed.fromBase62(s).flatMap(m -> {
-            String id = m.takeString(ID_CHARS, 8, 32);
-            return m.isEmpty() ? Optional.of(id) : Optional.empty();
-        });
-    }
+    @Override public String compact(String id) { return new Mixed().putString(id, BASE64URL, 8, 32).toBase62(); }
+    @Override public Optional<String> expand(String s) { return unpack(s, m -> m.takeString(BASE64URL, 8, 32)); }
 
     @Override public URI mediaUri(String id) { return URI.create("https://gif.fxtwitter.com/tweet_video/" + id + ".webp"); }
 }

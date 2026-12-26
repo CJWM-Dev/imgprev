@@ -13,6 +13,7 @@ import java.util.Set;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
 import org.junit.jupiter.params.provider.CsvSource;
+import org.junit.jupiter.params.provider.ValueSource;
 
 class SiteRoundTripTest {
     @ParameterizedTest
@@ -84,6 +85,12 @@ class SiteRoundTripTest {
         assertTrue(imgur.startsWith("<~IpAbC12xY") && imgur.endsWith("~>") && imgur.length() == 14, imgur);
         String giphy = token("https://media4.giphy.com/media/kj8RVuDxh4x7W/giphy.gif");
         assertTrue(giphy.startsWith("<~Gkj8RVuDxh4x7W") && giphy.length() == 19, giphy);
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"https://imgur.com/a/AbC12xY", "https://imgur.com/gallery/AbC12xY", "https://imgur.com/a/AbC12xY.png"})
+    void imgurAlbumsAreRejected(String url) {
+        assertTrue(TokenCodec.encode(url).isEmpty(), url);
     }
 
     @Test void stickersAreTheirOwnSite() {

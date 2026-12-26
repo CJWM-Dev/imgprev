@@ -39,9 +39,7 @@ final class KlipyMediaCodec extends BaseCodec {
     @Override public Optional<String> payloadFrom(URI u) {
         Matcher m = PATH.matcher(u.getPath());
         if (!m.matches()) return Optional.empty();
-        String ext = m.group(5).toLowerCase(Locale.ROOT);
-        char e = switch (ext) { case "gif" -> 'g'; case "webp" -> 'w'; case "png" -> 'p'; default -> 'j'; };
-        return Optional.of(e + Base62.encode(new BigInteger(m.group(1), 16)) + "-"
+        return Optional.of(Character.toLowerCase(m.group(5).charAt(0)) + Base62.encode(new BigInteger(m.group(1), 16)) + "-"
             + Base62.encode(new BigInteger(m.group(2) + m.group(3), 16)) + "-" + m.group(4));
     }
 
@@ -53,11 +51,8 @@ final class KlipyMediaCodec extends BaseCodec {
     }
 
     @Override public Optional<String> expand(String s) {
-        return Mixed.fromBase62(s).flatMap(m -> {
-            char ext = EXT.charAt(m.take(EXT.length()));
-            String hash = Base62.encode(m.takeBits(128)), dirs = Base62.encode(m.takeBits(16)), name = m.takeString(Base62.A, 4, 32);
-            return m.isEmpty() ? Optional.of(ext + hash + "-" + dirs + "-" + name) : Optional.empty();
-        });
+        return unpack(s, m -> EXT.charAt(m.take(EXT.length())) + Base62.encode(m.takeBits(128)) + "-"
+            + Base62.encode(m.takeBits(16)) + "-" + m.takeString(Base62.A, 4, 32));
     }
 
     @Override public URI mediaUri(String p) {
@@ -66,7 +61,6 @@ final class KlipyMediaCodec extends BaseCodec {
         if (hash.length() > 32 || dirs.length() > 4) throw new IllegalArgumentException("payload");
         hash = Base62.leftPad(hash, 32);
         dirs = Base62.leftPad(dirs, 4);
-        String ext = switch (p.charAt(0)) { case 'g' -> "gif"; case 'w' -> "webp"; case 'p' -> "png"; default -> "jpg"; };
-        return URI.create("https://static.klipy.com/ii/" + hash + "/" + dirs.substring(0, 2) + "/" + dirs.substring(2) + "/" + f[2] + "." + ext);
+        return URI.create("https://static.klipy.com/ii/" + hash + "/" + dirs.substring(0, 2) + "/" + dirs.substring(2) + "/" + f[2] + "." + extension(p.charAt(0)));
     }
 }

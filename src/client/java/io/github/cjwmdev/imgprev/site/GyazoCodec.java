@@ -4,7 +4,6 @@ import io.github.cjwmdev.imgprev.token.Base62;
 import io.github.cjwmdev.imgprev.token.Mixed;
 import java.math.BigInteger;
 import java.net.URI;
-import java.util.Locale;
 import java.util.Optional;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -23,8 +22,7 @@ final class GyazoCodec extends BaseCodec {
     @Override public Optional<String> payloadFrom(URI u) {
         Matcher m = PATH.matcher(u.getPath());
         if (!m.matches()) return Optional.empty();
-        String ext = m.group(2) == null ? "png" : m.group(2).toLowerCase(Locale.ROOT);
-        char e = ext.startsWith("jp") ? 'j' : ext.equals("gif") ? 'g' : 'p';
+        char e = m.group(2) == null ? 'p' : Character.toLowerCase(m.group(2).charAt(0));
         return Optional.of(e + Base62.encode(new BigInteger(m.group(1), 16)));
     }
 
@@ -34,17 +32,12 @@ final class GyazoCodec extends BaseCodec {
     }
 
     @Override public Optional<String> expand(String s) {
-        return Mixed.fromBase62(s).flatMap(m -> {
-            char ext = EXT.charAt(m.take(EXT.length()));
-            String id = Base62.encode(m.takeBits(128));
-            return m.isEmpty() ? Optional.of(ext + id) : Optional.empty();
-        });
+        return unpack(s, m -> EXT.charAt(m.take(EXT.length())) + Base62.encode(m.takeBits(128)));
     }
 
     @Override public URI mediaUri(String p) {
         String hex = Base62.decode(p.substring(1)).toString(16);
         if (hex.length() > 32) throw new IllegalArgumentException("id");
-        String ext = switch (p.charAt(0)) { case 'j' -> "jpg"; case 'g' -> "gif"; default -> "png"; };
-        return URI.create("https://i.gyazo.com/" + Base62.leftPad(hex, 32) + "." + ext);
+        return URI.create("https://i.gyazo.com/" + Base62.leftPad(hex, 32) + "." + extension(p.charAt(0)));
     }
 }

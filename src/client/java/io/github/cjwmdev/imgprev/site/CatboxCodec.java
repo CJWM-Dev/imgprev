@@ -35,8 +35,8 @@ final class CatboxCodec extends BaseCodec {
     @Override public Optional<String> payloadFrom(URI u) {
         Matcher m = PATH.matcher(u.getPath());
         if (!m.matches()) return Optional.empty();
-        char e = switch (m.group(2)) { case "png" -> 'p'; case "jpg" -> 'j'; case "jpeg" -> 'e'; case "gif" -> 'g'; default -> 'w'; };
-        return Optional.of(e + m.group(1));
+        String ext = m.group(2);
+        return Optional.of((ext.equals("jpeg") ? 'e' : ext.charAt(0)) + m.group(1));
     }
 
     /** The six base-36 id characters and ext code in one number. */
@@ -45,16 +45,11 @@ final class CatboxCodec extends BaseCodec {
     }
 
     @Override public Optional<String> expand(String s) {
-        return Mixed.fromBase62(s).flatMap(m -> {
-            char ext = EXT.charAt(m.take(EXT.length()));
-            String id = m.takeString(ID_CHARS, 6, 6);
-            return m.isEmpty() ? Optional.of(ext + id) : Optional.empty();
-        });
+        return unpack(s, m -> EXT.charAt(m.take(EXT.length())) + m.takeString(ID_CHARS, 6, 6));
     }
 
     @Override public URI mediaUri(String p) {
-        String ext = switch (p.charAt(0)) { case 'p' -> "png"; case 'j' -> "jpg"; case 'e' -> "jpeg"; case 'g' -> "gif"; default -> "webp"; };
-        return URI.create("https://" + host + "/" + p.substring(1) + "." + ext);
+        return URI.create("https://" + host + "/" + p.substring(1) + "." + extension(p.charAt(0)));
     }
 
     /** Temporary files 404 once deleted, which is far likelier than a wrong link. */
