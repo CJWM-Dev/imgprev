@@ -51,9 +51,10 @@ fabricApi {
 }
 // Running them needs a display, but `build` compiles them, so a change that breaks them shows up in CI.
 tasks.named("check") { dependsOn "gametestClasses" }
-// `./gradlew runClientGameTest -Poffline` skips the checks that need the live image sites.
-if (providers.gradleProperty("offline").isPresent()) {
-    loom.runs.matching { it.name == "clientGameTest" }.configureEach { vmArg "-Dimgprev.gametest.offline=true" }
+// `./gradlew runClientGameTest -Poffline` skips the checks that need the live image sites; `-Pshowcase` also takes the
+// marketing screenshots.
+["offline", "showcase"].findAll { providers.gradleProperty(it).isPresent() }.each { flag ->
+    loom.runs.matching { it.name == "clientGameTest" }.configureEach { vmArg "-Dimgprev.gametest.${flag}=true" }
 }
 
 repositories {

@@ -22,7 +22,7 @@ import net.minecraft.network.chat.Style;
 
 /**
  * Marketing screenshots, not a test: a 1080p window and tidy, Hypixel-style chat for every feature. Only runs with
- * {@code -Dimgprev.gametest.showcase=true}; each scene is independent, so a dead image site only costs its own shot.
+ * {@code ./gradlew runClientGameTest -Pshowcase}; each scene is independent, so a dead image site only costs its own shot.
  */
 public final class ShowcaseClientGameTest implements FabricClientGameTest {
     private record Scene(String name, String rank, ChatFormatting rankColour, String who, String text, String url, int percent) {}
