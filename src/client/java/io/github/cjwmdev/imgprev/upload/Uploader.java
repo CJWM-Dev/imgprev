@@ -20,6 +20,7 @@ import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodyHandlers;
 import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
+import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
 import java.nio.file.Path;
@@ -148,6 +149,7 @@ public final class Uploader {
             case HttpTimeoutException e -> site + " took too long to answer";
             case UnknownHostException e -> "Couldn't find " + site + ". Check your connection";
             case ConnectException e -> "Couldn't connect to " + site + ". Check your connection";
+            case FileSystemException e -> "Couldn't read the file";
             case IOException e -> "Lost the connection to " + site;
             default -> "The upload failed";
         };

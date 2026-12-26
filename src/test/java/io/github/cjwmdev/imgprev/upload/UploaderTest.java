@@ -30,6 +30,7 @@ import java.time.Duration;
 import java.util.List;
 import java.util.Random;
 import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.CompletionException;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.imageio.ImageIO;
@@ -217,6 +218,12 @@ class UploaderTest {
             Uploader.refusal(UploadMode.TEMPORARY, 403, page));
         assertEquals("Litterbox refused the upload (HTTP 412): No file!", Uploader.refusal(UploadMode.TEMPORARY, 412, "No file!"));
         assertEquals("Litterbox refused the upload (HTTP 400)", Uploader.refusal(UploadMode.TEMPORARY, 400, "<html><body>Bad</body></html>"));
+    }
+
+    @Test void aFileThatCantBeReadIsntBlamedOnTheConnection() {
+        CompletionException gone = assertThrows(CompletionException.class,
+            () -> Uploader.upload(dir.resolve("gone.png"), UploadMode.TEMPORARY, "1h").join());   // fails before anything is sent
+        assertEquals("Couldn't read the file", Uploader.describe(gone, UploadMode.TEMPORARY));
     }
 
     @Test void errorAnswersAreShortenedToOneLine() {
