@@ -26,6 +26,8 @@ import net.minecraft.network.chat.TextColor;
 public final class ImgPrevConfig {
     private static final long MB = 1024L * 1024L;
     static final int VERSION = 1;
+    /** What {@link #sanitize} clamps to, and the ranges the settings screen offers. */
+    static final int MIN_CACHE_MB = 16, MAX_CACHE_MB = 2048, MIN_DRAW_PX = 32, MAX_DRAW_PX = 512, MIN_DOWNLOAD_MB = 1;
     public static final int MAX_DOWNLOAD_MB = 128;
     public static final int MIN_SCALE_PERCENT = 25, MAX_SCALE_PERCENT = 400;
     public static final int MIN_CHAT_IMAGE_LINES = 2, MAX_CHAT_IMAGE_LINES = 20;
@@ -166,9 +168,9 @@ public final class ImgPrevConfig {
     void save(Path p) { JsonFile.write(p, this); }
 
     void sanitize() {
-        cacheBudgetMB = Math.clamp(cacheBudgetMB, 16, 2048);
-        maxDownloadMB = Math.clamp(maxDownloadMB, 1, MAX_DOWNLOAD_MB);
-        maxDrawPx = Math.clamp(maxDrawPx, 32, 512);
+        cacheBudgetMB = Math.clamp(cacheBudgetMB, MIN_CACHE_MB, MAX_CACHE_MB);
+        maxDownloadMB = Math.clamp(maxDownloadMB, MIN_DOWNLOAD_MB, MAX_DOWNLOAD_MB);
+        maxDrawPx = Math.clamp(maxDrawPx, MIN_DRAW_PX, MAX_DRAW_PX);
         previewScalePercent = Math.clamp(previewScalePercent, MIN_SCALE_PERCENT, MAX_SCALE_PERCENT);
         chatImageLines = Math.clamp(chatImageLines, MIN_CHAT_IMAGE_LINES, MAX_CHAT_IMAGE_LINES);
         if (sites == null) sites = new LinkedHashMap<>();

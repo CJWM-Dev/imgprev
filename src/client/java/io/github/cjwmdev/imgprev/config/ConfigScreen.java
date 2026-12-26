@@ -36,7 +36,8 @@ public final class ConfigScreen {
         general.addEntry(e.startBooleanToggle(text("Only preview while holding Shift"), cfg.requireShift).setDefaultValue(defaults.requireShift)
             .setTooltip(text("Hovering a label shows a hint until you hold Shift, so nothing downloads by accident"))
             .setSaveConsumer(v -> cfg.requireShift = v).build());
-        general.addEntry(e.startIntSlider(text("Preview size (px)"), cfg.maxDrawPx, 32, 512).setDefaultValue(defaults.maxDrawPx)
+        general.addEntry(e.startIntSlider(text("Preview size (px)"), cfg.maxDrawPx, ImgPrevConfig.MIN_DRAW_PX, ImgPrevConfig.MAX_DRAW_PX)
+            .setDefaultValue(defaults.maxDrawPx)
             .setTooltip(text("Images are scaled down so their longest side fits this many GUI pixels."), text("They're still drawn at your screen's full resolution."))
             .setSaveConsumer(v -> cfg.maxDrawPx = v).build());
 
@@ -107,10 +108,11 @@ public final class ConfigScreen {
         }
 
         ConfigCategory memory = builder.getOrCreateCategory(text("Memory & downloads"));
-        memory.addEntry(e.startIntField(text("Image memory (MB)"), cfg.cacheBudgetMB).setMin(16).setMax(2048).setDefaultValue(defaults.cacheBudgetMB)
+        memory.addEntry(e.startIntField(text("Image memory (MB)"), cfg.cacheBudgetMB).setMin(ImgPrevConfig.MIN_CACHE_MB).setMax(ImgPrevConfig.MAX_CACHE_MB)
+            .setDefaultValue(defaults.cacheBudgetMB)
             .setTooltip(text("Older previews are dropped when this fills up"))
             .setSaveConsumer(v -> cfg.cacheBudgetMB = v).build());
-        memory.addEntry(e.startIntSlider(text("Largest download (MB)"), cfg.maxDownloadMB, 1, ImgPrevConfig.MAX_DOWNLOAD_MB)
+        memory.addEntry(e.startIntSlider(text("Largest download (MB)"), cfg.maxDownloadMB, ImgPrevConfig.MIN_DOWNLOAD_MB, ImgPrevConfig.MAX_DOWNLOAD_MB)
             .setDefaultValue(defaults.maxDownloadMB)
             .setTooltip(text("Bigger files show \"File too large\" instead of a preview"))
             .setSaveConsumer(v -> cfg.maxDownloadMB = v).build());
