@@ -73,6 +73,14 @@ class ChatImagesTest {
         assertEquals("", sb.toString());
     }
 
+    @Test void aTextureIsTooSmallOnceTheRowsGrow() {
+        // A 1000×500 image loaded for 2 rows of 9 units at GUI scale 2 is 72×36; 5 rows want it 180×90.
+        assertTrue(ChatImages.tooSmall(72, 1000, 180));
+        assertFalse(ChatImages.tooSmall(180, 1000, 180), "the right size");
+        assertFalse(ChatImages.tooSmall(150, 1000, 180), "near enough");
+        assertFalse(ChatImages.tooSmall(100, 100, 180), "a small image already has every pixel it's got");
+    }
+
     @Test void eachRowDrawsItsBandOfTheImage() {
         // 9-unit rows, image 40 tall: four full bands, a partial fifth, nothing on the sixth.
         assertArrayEquals(new int[] {0, 9}, ChatImages.band(0, 9, 40));

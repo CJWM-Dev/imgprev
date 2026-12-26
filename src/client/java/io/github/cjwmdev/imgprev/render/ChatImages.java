@@ -105,11 +105,16 @@ public final class ChatImages {
         int slotW = Math.max(1, Mth.floor(ChatComponent.getWidth(mc.options.chatWidth().get()) / mc.options.chatScale().get()));
         int slotH = row.rows() * rowH;
 
-        ImageCache.Entry e = ImgPrevClient.CACHE.getOrStart(row.media(), slotW, slotH, mc.getWindow().getGuiScale(), false);
+        int guiScale = mc.getWindow().getGuiScale();
+        ImageCache.Entry e = ImgPrevClient.CACHE.getOrStart(row.media(), slotW, slotH, guiScale, false);
         AnimatedTexture tex = e.texture();
         if (e.state() != ImageCache.State.READY || tex == null) return row.index() == 0 ? status(e, row.media()) : FormattedCharSequence.EMPTY;
 
-        int[] size = FrameDecoder.fit(tex.displayW(), tex.displayH(), slotW, slotH);
+        int[] size = FrameDecoder.fit(e.srcW(), e.srcH(), slotW, slotH);
+        if (tooSmall(tex.textureW(), e.srcW(), size[0] * guiScale)) {   // the rows or the GUI scale have grown since it loaded
+            int[] hover = ImageTooltip.box();   // big enough for the hover preview too, or the two would keep replacing each other's
+            ImgPrevClient.CACHE.getOrStart(row.media(), Math.max(slotW, hover[0]), Math.max(slotH, hover[1]), guiScale, true);
+        }
         int[] band = band(row.index(), rowH, size[1]);
         if (band == null) return FormattedCharSequence.EMPTY;
         int y0 = top + band[0], y1 = top + band[1];
@@ -121,6 +126,9 @@ public final class ChatImages {
         }
         return FormattedCharSequence.EMPTY;
     }
+
+    /** Whether a texture looks blurred drawn {@code drawnW} screen pixels wide, and the original has the pixels to do better. */
+    static boolean tooSmall(int textureW, int srcW, int drawnW) { return Math.min(srcW, drawnW) >= textureW * 1.25; }
 
     private static FormattedCharSequence status(ImageCache.Entry e, ResolvedMedia m) {
         Component text = e.state() == ImageCache.State.FAILED ? Component.literal(e.error()).withStyle(ChatFormatting.RED)
