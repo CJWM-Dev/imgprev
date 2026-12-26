@@ -144,6 +144,25 @@ class SafeHttpTest {
         assertEquals("Too many redirects", assertThrows(MediaException.class, () -> fetch("/r" + (SafeHttp.MAX_REDIRECTS + 1), 100)).getMessage());
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {"http://127.0.0.1/a b.png", "http://[bad/", "%zz"})
+    void malformedRedirectIsABadRedirect(String to) {
+        redirect("/bad", to);
+        assertEquals("Bad redirect", assertThrows(MediaException.class, () -> fetch("/bad", 100)).getMessage());
+    }
+
+    @Test void redirectWithoutALocationIsABadRedirect() {
+        serve("/lost", 302, null, new byte[] {1});
+        assertEquals("Bad redirect", assertThrows(MediaException.class, () -> fetch("/lost", 100)).getMessage());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"//evil.example/a.png", "https:a.png", "file:///etc/passwd", "data:image/png,x"})
+    void oddRedirectsOffTheAllowlistAreBlocked(String to) {
+        redirect("/odd", to);
+        assertEquals(SafeHttp.BLOCKED, assertThrows(MediaException.class, () -> fetch("/odd", 100)).getMessage());
+    }
+
     // --- Stalls ---
 
     @Test void stalledBodyTimesOutInsteadOfHanging() {

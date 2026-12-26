@@ -82,7 +82,11 @@ public final class SafeHttp {
             }), body, limits.idle(), deadline);
             int status = r.statusCode();
             if (status / 100 == 3) {
-                cur = cur.resolve(r.headers().firstValue("location").orElseThrow(() -> new MediaException("Bad redirect")));
+                try {
+                    cur = cur.resolve(r.headers().firstValue("location").orElseThrow(() -> new MediaException("Bad redirect")));
+                } catch (IllegalArgumentException e) {   // not a URI at all
+                    throw new MediaException("Bad redirect");
+                }
                 continue;
             }
             if (status != 200) throw new HttpStatusException(status);
