@@ -10,6 +10,7 @@ import net.fabricmc.fabric.api.client.message.v1.ClientSendMessageEvents;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.gui.screens.ChatScreen;
+import net.minecraft.client.multiplayer.ClientPacketListener;
 import net.minecraft.network.chat.Component;
 import org.jspecify.annotations.Nullable;
 
@@ -64,20 +65,15 @@ public final class AutoConvert {
         List<String> lookups = links() ? LinkConverter.lookupsIn(text) : List.of();
         if (lookups.isEmpty()) return fits(convertNow(text), text, command);
         if (!lookups.stream().allMatch(LinkConverter::canLookUp)) {
-            refuse(text, command, LinkConverter.KLIPY_PAGE_LINK);
+            refuse(text, command, LinkConverter.KLIPY_PAGE_LINK, true);
             return false;
         }
         Minecraft mc = Minecraft.getInstance();
+        ClientPacketListener server = mc.getConnection();
         mc.gui.hud.getChat().addClientSystemMessage(Component.literal("Looking up the image before sending…").withStyle(ChatFormatting.GRAY));
         // schedule() rather than execute(), which can run ahead of messages already queued.
-        lastHeld = inOrder(lastHeld, LinkConverter.convertAll(names() ? ImgPrevClient.SAVED.expand(text) : text), (out, err) -> mc.schedule(() -> {
-            if (err != null) refuse(text, command, LinkConverter.describe(err));
-            else if (fits(out, text, command) && mc.player != null) {
-                // Re-sending goes through these events again; the links are tokens by now, so it passes straight through.
-                if (command) mc.player.connection.sendCommand(out);
-                else mc.player.connection.sendChat(out);
-            }
-        }));
+        lastHeld = inOrder(lastHeld, LinkConverter.convertAll(names() ? ImgPrevClient.SAVED.expand(text) : text),
+            (out, err) -> mc.schedule(() -> release(text, command, server, out, err)));
         return false;
     }
 
@@ -90,22 +86,34 @@ public final class AutoConvert {
         }));
     }
 
+    /** Sends a held message, but only to the server it was typed on: by now the player may have left or joined another. */
+    private static void release(String text, boolean command, @Nullable ClientPacketListener server, @Nullable String out, @Nullable Throwable err) {
+        ClientPacketListener now = Minecraft.getInstance().getConnection();
+        if (now == null || now != server) refuse(text, command, "you left the server while its image was being looked up", false);
+        else if (err != null) refuse(text, command, LinkConverter.describe(err), true);
+        else if (fits(out, text, command)) {
+            // Re-sending goes through these events again; the links are tokens by now, so it passes straight through.
+            if (command) now.sendCommand(out);
+            else now.sendChat(out);
+        }
+    }
+
     private static boolean fits(String converted, String original, boolean command) {
         if (!tooLong(converted, original, command)) return true;
-        refuse(original, command, "too long once converted (" + sentLength(converted, command) + "/" + MAX_LENGTH + ")");
+        refuse(original, command, "too long once converted (" + sentLength(converted, command) + "/" + MAX_LENGTH + ")", true);
         return false;
     }
 
     /**
-     * Says why the message wasn't sent and gives it back: in the chat box if no other screen is open by then,
-     * otherwise in the chat history, so nothing the player is doing is interrupted.
+     * Says why the message wasn't sent and gives it back: in the chat box if {@code reopen} and no other screen is open
+     * by then, otherwise in the chat history, so nothing the player is doing is interrupted.
      */
-    private static void refuse(String text, boolean command, String why) {
+    private static void refuse(String text, boolean command, String why, boolean reopen) {
         Minecraft mc = Minecraft.getInstance();
         String typed = command ? "/" + text : text;
         mc.gui.hud.getChat().addClientSystemMessage(Component.literal("Message not sent: " + why).withStyle(ChatFormatting.RED));
         mc.schedule(() -> {   // the chat screen it was typed in closes first
-            if (mc.player != null && mc.gui.screen() == null) {
+            if (reopen && mc.player != null && mc.gui.screen() == null) {
                 mc.gui.setScreen(new ChatScreen(typed, false));
                 return;
             }
