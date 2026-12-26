@@ -19,6 +19,7 @@ import java.net.ServerSocket;
 import java.net.Socket;
 import java.net.URI;
 import java.net.http.HttpClient;
+import java.net.http.HttpConnectTimeoutException;
 import java.net.http.HttpTimeoutException;
 import java.time.Duration;
 import java.util.Random;
@@ -294,6 +295,33 @@ class SafeHttpTest {
                 1000, "image/", new SafeHttp.Timeouts(Duration.ofSeconds(30), Duration.ofSeconds(30), Duration.ofSeconds(30))));
             assertTrue(closed.await(5, TimeUnit.SECONDS));
         }
+    }
+
+    /** Java 26 counts the body towards HttpRequest.timeout, so this fails there if the request has one. */
+    @Test void aBodyMayTakeLongerThanTheHeaders() throws Exception {
+        server.createContext("/slow.png", ex -> {
+            ex.getResponseHeaders().set("Content-Type", "image/png");
+            ex.sendResponseHeaders(200, 15);
+            try (OutputStream o = ex.getResponseBody()) {
+                for (int i = 0; i < 15; i++) { o.write(1); o.flush(); Thread.sleep(100); }
+            } catch (InterruptedException ignored) {}
+        });
+        SafeHttp.Timeouts limits = new SafeHttp.Timeouts(Duration.ofMillis(700), Duration.ofSeconds(5), Duration.ofSeconds(20));
+        assertEquals(15, SafeHttp.fetch(CLIENT, local(), url("/slow.png"), 100, "image/", limits).length);
+    }
+
+    /** Each has its own message for the player, so they mustn't be mixed up. */
+    @Test void waitingToConnectAndWaitingForHeadersAreToldApart() throws Exception {
+        try (ServerSocket silent = new ServerSocket(0, 0, InetAddress.getLoopbackAddress());
+             HttpClient client = HttpClient.newBuilder().connectTimeout(Duration.ofMillis(300)).build()) {
+            String host = "://127.0.0.1:" + silent.getLocalPort() + "/";
+            assertThrows(HttpConnectTimeoutException.class,   // the TLS handshake, never answered, is part of connecting
+                () -> SafeHttp.fetch(client, u -> {}, URI.create("https" + host), 100, "image/", FAST));
+            HttpTimeoutException e = assertThrows(HttpTimeoutException.class,
+                () -> SafeHttp.fetch(client, u -> {}, URI.create("http" + host), 100, "image/", FAST));
+            assertFalse(e instanceof HttpConnectTimeoutException || Set.of(SafeHttp.STALLED, SafeHttp.TOO_LONG).contains(e.getMessage()), e.toString());
+        }
+        assertTrue(SafeHttp.TIMEOUTS.response().compareTo(SafeHttp.HTTP.connectTimeout().orElseThrow()) > 0, "or which comes first is chance");
     }
 
     @Test void slowButSteadyBodyIsCappedByTheTotalLimit() {
