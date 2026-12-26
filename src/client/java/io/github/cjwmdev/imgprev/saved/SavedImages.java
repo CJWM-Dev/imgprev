@@ -53,26 +53,32 @@ public final class SavedImages {
 
     /**
      * Reads the file again into this object; if it can't be read, the images stay as they are and this returns false.
-     * Entries with a bad name are dropped; ones without a usable token get one from their link if it converts without a
-     * lookup, so the file can be written by hand.
+     * Entries with a bad name are dropped, once the file is copied aside; ones without a usable token get one from their
+     * link if it converts without a lookup, so the file can be written by hand.
      */
     public boolean reload() {
         Contents contents;
         try { contents = JsonFile.read(file, Contents.class); } catch (IOException e) { return false; }
         images.clear();
-        if (contents == null || contents.images() == null) return true;
-        contents.images().forEach((rawName, e) -> {
-            String name = normalise(rawName);
-            if (e == null || nameProblem(name).isPresent()) {
-                ImgPrevClient.LOG.warn("Skipped saved image {} in {}", rawName, file.getFileName());
-                return;
-            }
-            String link = e.link() == null ? "" : e.link().strip();
-            Optional<String> token = Optional.ofNullable(e.token()).map(String::strip).filter(t -> TokenCodec.decode(t).isPresent()).or(() -> tokenNow(link));
-            if (token.isPresent()) images.put(name, new Entry(token.get(), link.isEmpty() ? token.get() : link));
-            else ImgPrevClient.LOG.warn("Skipped saved image {} in {}: no usable token or link", rawName, file.getFileName());
-        });
+        if (contents == null) return true;
+        boolean allUsed = contents.images() != null;
+        if (allUsed) for (Map.Entry<String, Entry> image : contents.images().entrySet()) allUsed &= add(image.getKey(), image.getValue());
+        if (!allUsed) JsonFile.keepAside(file);   // the next save leaves out what was skipped
         return true;
+    }
+
+    /** Adds an entry from the file; false if it can't be used, or replaces another whose name differs only in case. */
+    private boolean add(String rawName, @Nullable Entry e) {
+        String name = normalise(rawName);
+        if (e == null || nameProblem(name).isPresent()) {
+            ImgPrevClient.LOG.warn("Skipped saved image {} in {}", rawName, file.getFileName());
+            return false;
+        }
+        String link = e.link() == null ? "" : e.link().strip();
+        Optional<String> token = Optional.ofNullable(e.token()).map(String::strip).filter(t -> TokenCodec.decode(t).isPresent()).or(() -> tokenNow(link));
+        if (token.isPresent()) return images.put(name, new Entry(token.get(), link.isEmpty() ? token.get() : link)) == null;
+        ImgPrevClient.LOG.warn("Skipped saved image {} in {}: no usable token or link", rawName, file.getFileName());
+        return false;
     }
 
     /** {@code input}'s token when it's a token or a link that converts without a lookup. */

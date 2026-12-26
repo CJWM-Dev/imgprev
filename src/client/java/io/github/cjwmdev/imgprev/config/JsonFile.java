@@ -15,8 +15,8 @@ import java.util.concurrent.ConcurrentHashMap;
 import org.jspecify.annotations.Nullable;
 
 /**
- * How the mod's own JSON files in {@code config/} are read and written. What's in a file that can't be read is copied to
- * {@code <name>.broken} before anything is written over it, so a slip in a hand edit never loses the rest.
+ * How the mod's own JSON files in {@code config/} are read and written. A file that can't be read, or only in part, is copied
+ * to {@code <name>.broken} before anything is written over it, so a slip in a hand edit never loses the rest.
  */
 public final class JsonFile {
     private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
@@ -41,7 +41,7 @@ public final class JsonFile {
     }
 
     /** Copies the file to {@code .broken}, or {@code .broken2} and so on if that already holds something else. */
-    private static boolean keepAside(Path p) {
+    public static boolean keepAside(Path p) {
         String name = p.getFileName() + ".broken";
         try {
             Path to = p.resolveSibling(name);

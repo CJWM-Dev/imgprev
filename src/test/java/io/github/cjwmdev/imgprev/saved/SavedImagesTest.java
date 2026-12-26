@@ -105,6 +105,25 @@ class SavedImagesTest {
         assertTrue(saved.all().isEmpty(), "deleting the file clears them");
     }
 
+    @Test void skippedEntriesAreKeptAside() throws IOException {
+        Path file = dir.resolve("imgprev-saved.json"), broken = dir.resolve("imgprev-saved.json.broken");
+        String good = "\"dog\": {\"link\": \"%s\"}".formatted(IMG);
+        for (String json : new String[] {
+                "{\"images\": {%s, \"my cat\": {\"link\": \"%s\"}}}".formatted(good, GIPHY),   // a name /img can't use
+                "{\"images\": {%s, \"cat\": {\"token\": \"<~Gnope0~>\", \"link\": \"https://example.com/x.png\"}}}".formatted(good),
+                "{\"images\": {%s, \"DOG\": {\"link\": \"%s\"}}}".formatted(good, GIPHY),   // the same name twice
+                "{%s}".formatted(good)}) {   // no "images" around them
+            Files.deleteIfExists(broken);
+            Files.writeString(file, json);
+            SavedImages.load(file).put("new", new SavedImages.Entry(GIF, GIPHY));
+            assertTrue(Files.exists(broken), json);
+            assertEquals(json, Files.readString(broken));
+        }
+        Files.delete(broken);
+        SavedImages.load(file);
+        assertFalse(Files.exists(broken), "nothing skipped, nothing copied");
+    }
+
     @Test void shortcutsBecomeTokens() {
         SavedImages saved = fresh();
         saved.put("cat", new SavedImages.Entry(GIF, GIPHY));
