@@ -170,6 +170,13 @@ Looked for a way to turn `klipy.com/gifs/{slug}` into a CDN address without a ke
 
 `ClientPacketListener#sendChat` / `#sendCommand` fire `ALLOW_CHAT` → (if allowed) `MODIFY_CHAT` → `CHAT`, and the same for commands, all at HEAD before signing. Auto-convert replaces links in `MODIFY_*`; a message needing a page lookup (Postimages, ImgBB) is cancelled in `ALLOW_*` and re-sent once converted (the re-send passes straight through, its links being tokens by then). The server refuses chat and commands over 256 characters.
 
+## Screenshot uploads (checked 2026-12-26)
+
+- **A server can't send `open_file`.** `ClickEvent.Action.OPEN_FILE` is declared with `allowFromServer` false, and the action codec's `filterForSerialization` returns an error for such actions (`javap`, 26.2 and 26.3; a unit test checks the flag). The file name in the game's own `screenshot.success` message carries that action, so `ScreenshotShare.fileName` only accepts messages that have it.
+- **The message comes after the file.** `Screenshot.grab` runs `NativeImage#writeToFile` on the IO pool and posts `screenshot.success` once it returns, so an auto-upload never reads a half-written file (`javap`, 26.2 and 26.3).
+- **It's a client message.** It goes through `Minecraft#showDebugChat` to `ChatComponent#addClientSystemMessage`; a server's system chat goes to `addServerSystemMessage` (`javap`, 26.2 and 26.3; the game tests send a faked one that way on 26.2 and nothing is uploaded). Another mod could still post a server's chat again as a client message, hence the `open_file` check.
+- **Reply timeouts.** On Java 25, `HttpRequest.timeout` doesn't cover an upload's reply any more than a download's body: against a local server that sent headers and part of the link and then stalled, a 2 s timeout hadn't ended the upload after 20 s. `Uploader.post` limits the whole exchange itself and closes the connection.
+
 ## Settings screen (optional dependencies, checked 2026-10-27)
 
 - Mod Menu **20.0.3** (`com.terraformersmc:modmenu`, maven.terraformersmc.com; depends on Minecraft `>=26.2 <26.3-alpha.3`) and Cloth Config **26.2.155** (`me.shedaniel.cloth:cloth-config-fabric`, maven.shedaniel.me; mod id `cloth-config`) are the 26.2 builds. Neither is bundled: `compileOnly` + `localRuntime` (dev runs and in-game tests), `suggests` in fabric.mod.json, and the `modmenu` entrypoint only touches Cloth classes when `cloth-config` is loaded.

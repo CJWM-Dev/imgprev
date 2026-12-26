@@ -39,7 +39,10 @@ abstract class ChatComponentMixin {
         return cfg.renderEnabled ? TokenStyler.apply(contents, cfg::allows, cfg::labelColor) : contents;
     }
 
-    /** Only the client's own messages come through here, so a server can't fake "Saved screenshot as …" to start an upload. */
+    /**
+     * The game posts "Saved screenshot as …" through here, and server chat elsewhere, but another mod may post a server's
+     * chat again this way. What stops a faked message from starting an upload is {@link ScreenshotShare}'s fileName.
+     */
     @Inject(method = "addClientSystemMessage(Lnet/minecraft/network/chat/Component;)V", at = @At("HEAD"))
     private void imgprev$autoUploadScreenshot(Component message, CallbackInfo ci) {
         ScreenshotShare.autoUpload(message);
