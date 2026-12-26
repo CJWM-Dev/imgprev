@@ -1,12 +1,10 @@
 package io.github.cjwmdev.imgprev.saved;
 
-import com.google.gson.Gson;
-import com.google.gson.GsonBuilder;
 import com.google.gson.JsonParseException;
 import io.github.cjwmdev.imgprev.ImgPrevClient;
+import io.github.cjwmdev.imgprev.config.JsonFile;
 import io.github.cjwmdev.imgprev.token.TokenCodec;
 import java.io.IOException;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.StandardCopyOption;
@@ -28,7 +26,6 @@ import org.jspecify.annotations.Nullable;
  * token it was converted to when saved, so sending never waits on a lookup, and the link it came from.
  */
 public final class SavedImages {
-    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().disableHtmlEscaping().create();
     public static final int MAX_NAME = 32;
     static final Pattern NAME = Pattern.compile("[a-z0-9_-]{1," + MAX_NAME + "}");
     /** The words {@code /img} uses itself. */
@@ -61,7 +58,7 @@ public final class SavedImages {
         if (!Files.exists(p)) return saved;
         Contents contents;
         try {
-            contents = GSON.fromJson(Files.readString(p), Contents.class);
+            contents = JsonFile.GSON.fromJson(Files.readString(p), Contents.class);
         } catch (IOException | JsonParseException e) {
             Path broken = p.resolveSibling(p.getFileName() + ".broken");
             ImgPrevClient.LOG.warn("Couldn't read {}, copied it to {} and started empty: {}", p, broken.getFileName(), e.toString());
@@ -151,19 +148,5 @@ public final class SavedImages {
         return text.substring(start, end < 0 ? text.length() : end).contains("://");
     }
 
-    /** Written beside the file, then moved over it, as the config is. */
-    void save() {
-        Path tmp = file.resolveSibling(file.getFileName() + ".tmp");
-        try {
-            Files.createDirectories(file.getParent());
-            Files.writeString(tmp, GSON.toJson(new Contents(images)));
-            try {
-                Files.move(tmp, file, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-            } catch (AtomicMoveNotSupportedException e) {
-                Files.move(tmp, file, StandardCopyOption.REPLACE_EXISTING);
-            }
-        } catch (IOException e) {
-            ImgPrevClient.LOG.warn("Couldn't save {}: {}", file, e.toString());
-        }
-    }
+    void save() { JsonFile.write(file, new Contents(images)); }
 }

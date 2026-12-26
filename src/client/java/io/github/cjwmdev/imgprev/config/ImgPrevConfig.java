@@ -1,7 +1,5 @@
 package io.github.cjwmdev.imgprev.config;
 
-import com.google.gson.Gson;
-import com.google.gson.GsonBuilder;
 import com.google.gson.JsonParseException;
 import io.github.cjwmdev.imgprev.ImgPrevClient;
 import io.github.cjwmdev.imgprev.site.Label;
@@ -12,10 +10,8 @@ import io.github.cjwmdev.imgprev.upload.UploadMode;
 import java.io.IOException;
 import java.lang.reflect.Field;
 import java.lang.reflect.Modifier;
-import java.nio.file.AtomicMoveNotSupportedException;
 import java.nio.file.Files;
 import java.nio.file.Path;
-import java.nio.file.StandardCopyOption;
 import java.util.ArrayList;
 import java.util.EnumMap;
 import java.util.LinkedHashMap;
@@ -31,7 +27,6 @@ import net.minecraft.network.chat.TextColor;
 
 /** {@code config/imgprev.json}. Missing fields keep their defaults; out-of-range numbers are clamped. */
 public final class ImgPrevConfig {
-    private static final Gson GSON = new GsonBuilder().setPrettyPrinting().create();
     private static final long MB = 1024L * 1024L;
     static final int VERSION = 1;
     public static final int MAX_DOWNLOAD_MB = 128;
@@ -133,7 +128,7 @@ public final class ImgPrevConfig {
         boolean exists = Files.exists(p);
         ImgPrevConfig cfg = null;
         if (exists) {
-            try { cfg = GSON.fromJson(Files.readString(p), ImgPrevConfig.class); }
+            try { cfg = JsonFile.GSON.fromJson(Files.readString(p), ImgPrevConfig.class); }
             catch (IOException | JsonParseException e) { ImgPrevClient.LOG.warn("Couldn't read {}, using defaults: {}", p, e.toString()); }
         }
         boolean parsed = cfg != null;
@@ -166,21 +161,7 @@ public final class ImgPrevConfig {
 
     public void save() { save(path()); }
 
-    /** Written beside the file, then moved over it, so a crash mid-write never leaves half a file. */
-    void save(Path p) {
-        Path tmp = p.resolveSibling(p.getFileName() + ".tmp");
-        try {
-            Files.createDirectories(p.getParent());
-            Files.writeString(tmp, GSON.toJson(this));
-            try {
-                Files.move(tmp, p, StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
-            } catch (AtomicMoveNotSupportedException e) {
-                Files.move(tmp, p, StandardCopyOption.REPLACE_EXISTING);
-            }
-        } catch (IOException e) {
-            ImgPrevClient.LOG.warn("Couldn't save {}: {}", p, e.toString());
-        }
-    }
+    void save(Path p) { JsonFile.write(p, this); }
 
     void sanitize() {
         cacheBudgetMB = Math.clamp(cacheBudgetMB, 16, 2048);
