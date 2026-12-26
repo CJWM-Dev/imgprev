@@ -16,7 +16,7 @@ import org.jspecify.annotations.Nullable;
 /**
  * Optional ({@code autoConvertLinks}): image links in outgoing chat, and in chat-like commands such as Hypixel's
  * {@code /pc}, become tokens as the message is sent. Messages with page links to look up are held back and re-sent once
- * converted, in the order they were typed; anything that can't be sent is put back in the chat box with the reason. Separately optional
+ * converted, in the order they were typed; anything that can't be sent is given back with the reason. Separately optional
  * ({@code savedNameShortcuts}): {@code :name:} of a saved image becomes its token in the same messages.
  */
 public final class AutoConvert {
@@ -96,10 +96,21 @@ public final class AutoConvert {
         return false;
     }
 
-    /** Says why the message wasn't sent and puts it back in the chat box to edit. */
+    /**
+     * Says why the message wasn't sent and gives it back: in the chat box if no other screen is open by then,
+     * otherwise in the chat history, so nothing the player is doing is interrupted.
+     */
     private static void refuse(String text, boolean command, String why) {
         Minecraft mc = Minecraft.getInstance();
+        String typed = command ? "/" + text : text;
         mc.gui.hud.getChat().addClientSystemMessage(Component.literal("Message not sent: " + why).withStyle(ChatFormatting.RED));
-        mc.schedule(() -> mc.gui.setScreen(new ChatScreen(command ? "/" + text : text, false)));
+        mc.schedule(() -> {   // the chat screen it was typed in closes first
+            if (mc.player != null && mc.gui.screen() == null) {
+                mc.gui.setScreen(new ChatScreen(typed, false));
+                return;
+            }
+            mc.gui.hud.getChat().addRecentChat(typed);
+            mc.gui.hud.getChat().addClientSystemMessage(Component.literal("Press Up in chat to get it back.").withStyle(ChatFormatting.GRAY));
+        });
     }
 }
