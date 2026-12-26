@@ -30,7 +30,8 @@ import net.minecraft.network.chat.TextColor;
 
 /**
  * {@code /imgprev} settings. Every change is saved to config/imgprev.json. Toggles and the label colour apply to new
- * chat lines and to hovering; labels already in chat stay as they are. {@code /imgprev settings} opens the screen.
+ * chat lines and to hovering; labels already in chat stay as they are, but images shown under them come and go at once.
+ * {@code /imgprev settings} opens the screen.
  */
 public final class ImgPrevCommand {
     private ImgPrevCommand() {}
@@ -57,8 +58,8 @@ public final class ImgPrevCommand {
                 return 1;
             })))
             .then(ClientCommands.literal("color").redirect(colour))
-            .then(editing("on", (src, cfg) -> { cfg.renderEnabled = true; src.sendFeedback(Component.literal("Image previews on")); }))
-            .then(editing("off", (src, cfg) -> { cfg.renderEnabled = false; src.sendFeedback(Component.literal("Image previews off")); }))
+            .then(editing("on", (src, cfg) -> { cfg.renderEnabled = true; ChatImages.refreshChat(); src.sendFeedback(Component.literal("Image previews on")); }))
+            .then(editing("off", (src, cfg) -> { cfg.renderEnabled = false; ChatImages.refreshChat(); src.sendFeedback(Component.literal("Image previews off")); }))
             .then(ClientCommands.literal("shift")
                 .then(editing("on", (src, cfg) -> { cfg.requireShift = true; src.sendFeedback(Component.literal("Previews need Shift held")); }))
                 .then(editing("off", (src, cfg) -> { cfg.requireShift = false; src.sendFeedback(Component.literal("Previews show on hover")); })))
@@ -209,6 +210,7 @@ public final class ImgPrevCommand {
 
     private static void setSite(FabricClientCommandSource src, ImgPrevConfig cfg, SiteCodec c, boolean on) {
         cfg.setSiteEnabled(c.code(), on);
+        ChatImages.refreshChat();
         src.sendFeedback(Component.literal(c.name() + " previews " + (on ? "on" : "off")));
     }
 
