@@ -43,7 +43,10 @@ public final class ImageCache {
     static final int MAX_EMPTY = 256;
     /** A preview is loaded again at the bigger size once its pixel box has grown this much (GUI scale, window size). */
     static final double UPGRADE_RATIO = 1.25;
-    /** A decode still going after 30 s is given up on; the largest GIFs allowed take about 6 s. */
+    /**
+     * A decode still going after 30 s is given up on; the largest GIFs allowed take about 6 s. This is the backstop:
+     * FrameDecoder has a 20 s limit of its own, which comes first where it can and keeps the frames decoded so far.
+     */
     static final DecodeThread DECODE = new DecodeThread(30_000);
 
     public static final class Entry {
