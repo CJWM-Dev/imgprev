@@ -85,12 +85,27 @@ jobs:
           GH_TOKEN: ${{ github.token }}
         run: |
           version=$(sed -n 's/^mod_version=//p' gradle.properties | tr -d '\r')
-          if gh release view "v$version" > /dev/null 2>&1; then
+          # Whose drafts of this version there are, or "published". If GitHub can't say, the job fails here and can be run again.
+          export TAG="v$version"
+          found=$(gh api --paginate "repos/$GITHUB_REPOSITORY/releases" \
+            --jq '.[] | select(.tag_name == env.TAG) | if .draft then .author.login else "published" end')
+          if grep -qx published <<< "$found"; then
             echo "v$version is already released"
+            exit 0
+          fi
+          bot='github-actions[bot]'
+          if [ -n "$found" ] && grep -qvxF "$bot" <<< "$found"; then
+            echo "::warning::v$version has a draft release this workflow didn't make, so it was left for its author to publish"
             exit 0
           fi
           jars=(build/libs/imgprev-"$version"+*.jar)
           [ -e "${jars[0]}" ] || { echo "no jars for $version in build/libs"; exit 1; }
+          # gh uploads the jars to a draft before publishing it; if a run was stopped in between, finish that draft.
+          if [ -n "$found" ]; then
+            gh release upload "v$version" "${jars[@]}" --clobber
+            gh release edit "v$version" --draft=false --target "$GITHUB_SHA"
+            exit 0
+          fi
           notes="Download the jar for your Minecraft version:"$'\n'
           for jar in "${jars[@]}"; do
             name=$(basename "$jar")
