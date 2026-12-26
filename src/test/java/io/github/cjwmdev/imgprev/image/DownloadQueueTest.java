@@ -2,6 +2,7 @@ package io.github.cjwmdev.imgprev.image;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertInstanceOf;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -10,6 +11,8 @@ import java.util.ArrayList;
 import java.util.List;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.ExecutionException;
+import java.util.concurrent.RejectedExecutionException;
+import java.util.concurrent.TimeUnit;
 import org.junit.jupiter.api.Test;
 
 /** Which downloads start when. The executor only collects them, so each test decides when one finishes. */
@@ -89,5 +92,36 @@ class DownloadQueueTest {
         assertEquals("connection reset", e.getCause().getMessage());
         assertEquals(0, queue.waiting(), "a2 took a1's turn");
         assertEquals(2, queue.running());
+    }
+
+    @Test void aDownloadThatCannotStartFailsAndFreesItsTurn() {
+        boolean[] full = {true};
+        DownloadQueue q = new DownloadQueue(r -> {
+            if (full[0]) throw new RejectedExecutionException("no thread");
+            started.add(r);
+        });
+        CompletableFuture<String> bad = q.submit("a", () -> "a1");
+        assertInstanceOf(RejectedExecutionException.class, assertThrows(ExecutionException.class, () -> bad.get(1, TimeUnit.SECONDS)).getCause());
+        assertEquals(0, q.running());
+        full[0] = false;
+        CompletableFuture<String> good = q.submit("a", () -> "a2");
+        finish(0);
+        assertEquals("a2", good.join());
+    }
+
+    @Test void whateverTheExecutorDoesTheRestStillStart() {
+        int[] calls = {0};
+        DownloadQueue q = new DownloadQueue(r -> {
+            if (++calls[0] == 5) throw new RejectedExecutionException("no thread");
+            started.add(r);
+        });
+        for (String host : new String[] {"a", "b", "c", "d"}) q.submit(host, () -> host);
+        CompletableFuture<String> e1 = q.submit("e", () -> "e1"), f1 = q.submit("f", () -> "f1");
+        finish(0);   // e's thread can't be made
+        assertTrue(e1.isCompletedExceptionally());
+        assertEquals(0, q.waiting(), "f went ahead in its place");
+        started.getLast().run();
+        assertEquals("f1", f1.join());
+        assertEquals(3, q.running());
     }
 }
