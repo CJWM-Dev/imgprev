@@ -209,6 +209,13 @@ class FrameDecoderTest {
         assertEquals(23, animate(4096, 4096, 100, i -> big).count(), "frames that fit are limited by the canvas alone");
     }
 
+    @Test void sixtyFramesASecondIsNotTooFast() {   // GIF can't say it, APNG and WebP can
+        assertEquals(16, FrameDecoder.normalizeDelay(16));
+        assertEquals(11, FrameDecoder.normalizeDelay(11));
+        assertEquals(100, FrameDecoder.normalizeDelay(10));
+        assertEquals(100, FrameDecoder.normalizeDelay(0));
+    }
+
     @Test void slowDecodesStop() {
         assertFalse(FrameDecoder.overBudget(FrameDecoder.MAX_COMPOSITE_PIXELS, FrameDecoder.MAX_DECODE_NANOS));
         assertTrue(FrameDecoder.overBudget(0, FrameDecoder.MAX_DECODE_NANOS + 1));

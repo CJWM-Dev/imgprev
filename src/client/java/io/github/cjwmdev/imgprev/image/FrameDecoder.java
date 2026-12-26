@@ -38,7 +38,7 @@ public final class FrameDecoder {
      * leaves time for one more slow frame before a whole decode is given up on at 30 s, which would lose every frame.
      */
     static final long MAX_DECODE_NANOS = 20_000_000_000L;
-    static final int MIN_DELAY_MS = 20, SLOW_DELAY_MS = 100;
+    static final int MIN_DELAY_MS = 11, SLOW_DELAY_MS = 100;
     /** Longest a frame shows (dropped frames included), so 240 frames of end times stay well inside an int. */
     static final int MAX_DELAY_MS = 600_000;
     static final String GIF_STREAM = "javax_imageio_gif_stream_1.0", GIF_IMAGE = "javax_imageio_gif_image_1.0";
@@ -254,7 +254,7 @@ public final class FrameDecoder {
     /** GIF delays are in 1/100 s. */
     static int delayMs(IIOMetadataNode gce) { return normalizeDelay(gce == null ? 0 : intAttr(gce, "delayTime") * 10); }
 
-    /** Like browsers, near-zero delays play at 100 ms; WebP allows 4.6 hours, capped here. */
+    /** Like browsers, delays of 10 ms or less play at 100 ms (60 fps is 16 ms); WebP allows 4.6 hours, capped here. */
     static int normalizeDelay(int ms) { return ms < MIN_DELAY_MS ? SLOW_DELAY_MS : Math.min(ms, MAX_DELAY_MS); }
 
     static int[] logicalScreen(ImageReader reader) throws IOException {
