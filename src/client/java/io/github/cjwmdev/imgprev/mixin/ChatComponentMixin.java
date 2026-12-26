@@ -23,7 +23,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
  */
 @Mixin(ChatComponent.class)
 abstract class ChatComponentMixin {
-    private static final int MAX_LINES = 100;   // ChatComponent's own limit on wrapped lines
+    private static final int MAX_LINES = 100;   // ChatComponent's own limit on wrapped lines; other mods can raise it
 
     @Shadow @Final private List<GuiMessage.Line> trimmedMessages;
     @Shadow private int chatScrollbarPos;
@@ -57,6 +57,7 @@ abstract class ChatComponentMixin {
         if (last.parent() != message) return;
         trimmedMessages.set(0, new GuiMessage.Line(message, last.content(), false));   // the message now ends after its images
         boolean chatting = isChatFocused();
+        int limit = Math.max(MAX_LINES, trimmedMessages.size());   // vanilla has just trimmed to its limit, whatever that is now
         for (int i = 0; i < rows.size(); i++) {
             if (chatting && chatScrollbarPos > 0) {   // as vanilla does per line: stay on what you were reading
                 newMessageSinceScroll = true;
@@ -64,6 +65,7 @@ abstract class ChatComponentMixin {
             }
             trimmedMessages.addFirst(new GuiMessage.Line(message, rows.get(i), i == rows.size() - 1));
         }
-        while (trimmedMessages.size() > MAX_LINES) trimmedMessages.removeLast();
+        while (trimmedMessages.size() > limit) trimmedMessages.removeLast();
+        if (chatting) scrollChat(0);   // reading the oldest lines: don't stay scrolled past the ones just removed
     }
 }
