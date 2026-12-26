@@ -63,7 +63,7 @@ public final class SendingClientGameTest implements FabricClientGameTest {
             if (live()) {
                 // Postimages page links are looked up live and become tokens for the full-size image.
                 typeInChat(ctx, "/imglink " + POSTIMAGES_PAGE);
-                ctx.waitFor(mc -> mc.keyboardHandler.getClipboard().startsWith("<~P"));
+                ctx.waitFor(mc -> mc.keyboardHandler.getClipboard().startsWith("<~P"), GameTests.LIVE_TIMEOUT);
                 String postimages = clipboard(ctx);
                 assertEquals(TokenCodec.encode("https://i.postimg.cc/8zXVwKmm/01.png").orElseThrow(), postimages, "page's og:image");
                 ctx.setScreen(() -> new ChatScreen("", false));
@@ -90,7 +90,7 @@ public final class SendingClientGameTest implements FabricClientGameTest {
             if (live()) {
                 // A page link holds the message back, says so, and sends it once looked up.
                 typeInChat(ctx, "page " + POSTIMAGES_PAGE);
-                ctx.waitFor(mc -> lastChat(mc).startsWith("<Player0> page"));
+                ctx.waitFor(mc -> lastChat(mc).startsWith("<Player0> page"), GameTests.LIVE_TIMEOUT);
                 // A fast lookup can be sent before this test looks, so check the notice came just before it.
                 assertEquals(List.of("<Player0> page [⧈ Image]", "Looking up the image before sending…"), recentChat(ctx, 2),
                     "notice, then the message once converted");

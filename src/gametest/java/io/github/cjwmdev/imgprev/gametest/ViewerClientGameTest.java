@@ -57,7 +57,7 @@ public final class ViewerClientGameTest implements FabricClientGameTest {
                 doubleClick(ctx);
                 assertTrue(screen(ctx) instanceof MediaViewerScreen, "viewer for the GIF");
                 String key = TokenCodec.decode(GIF).orElseThrow().key();
-                ctx.waitFor(mc -> { ImageCache.Entry e = ImgPrevClient.CACHE.peek(key); return e != null && e.state() == ImageCache.State.READY; }, 600);
+                ctx.waitFor(mc -> { ImageCache.Entry e = ImgPrevClient.CACHE.peek(key); return e != null && e.state() == ImageCache.State.READY; }, GameTests.LIVE_TIMEOUT);
                 ctx.waitTicks(10);   // the full-size copy replaces the small hover one
                 ctx.takeScreenshot("viewer-fit");
 

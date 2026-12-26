@@ -31,6 +31,9 @@ final class GameTests {
     static final String GIF = TokenCodec.encode("https://media.giphy.com/media/XJtM2nNFCzT3etvzOB/giphy.gif").orElseThrow();
     static final String IMG = TokenCodec.encode("https://i.imgur.com/AbC12xY.png").orElseThrow();
 
+    /** Ticks (30 s) to wait for anything a live site has to answer; connecting alone has taken 20 s (docs/VERIFIED.md). */
+    static final int LIVE_TIMEOUT = 600;
+
     /** False with {@code ./gradlew runClientGameTest -Poffline}: skip the checks that download from the live sites. */
     static boolean live() { return !Boolean.getBoolean("imgprev.gametest.offline"); }
 
@@ -108,7 +111,7 @@ final class GameTests {
     static ImageCache.Entry awaitLoaded(ClientGameTestContext ctx, String token) {
         String key = TokenCodec.decode(token).orElseThrow().key();
         try {
-            ctx.waitFor(mc -> { ImageCache.Entry e = ImgPrevClient.CACHE.peek(key); return e != null && e.state() != ImageCache.State.LOADING; }, 600);
+            ctx.waitFor(mc -> { ImageCache.Entry e = ImgPrevClient.CACHE.peek(key); return e != null && e.state() != ImageCache.State.LOADING; }, LIVE_TIMEOUT);
         } catch (AssertionError timeout) {
             ctx.takeScreenshot("timeout-" + key.charAt(0));
             ImageCache.Entry e = cacheEntry(ctx, token);
