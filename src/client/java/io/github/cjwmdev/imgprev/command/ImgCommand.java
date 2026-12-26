@@ -3,14 +3,24 @@ package io.github.cjwmdev.imgprev.command;
 import com.mojang.brigadier.CommandDispatcher;
 import com.mojang.brigadier.arguments.StringArgumentType;
 import com.mojang.brigadier.suggestion.SuggestionProvider;
+import com.mojang.brigadier.suggestion.Suggestions;
+import com.mojang.brigadier.suggestion.SuggestionsBuilder;
 import io.github.cjwmdev.imgprev.ImgPrevClient;
 import io.github.cjwmdev.imgprev.saved.SavedImages;
 import io.github.cjwmdev.imgprev.token.TokenCodec;
 import io.github.cjwmdev.imgprev.upload.UploadMode;
 import io.github.cjwmdev.imgprev.upload.Uploader;
+import java.io.IOException;
+import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.util.List;
+import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.Executor;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.minecraft.ChatFormatting;
@@ -22,6 +32,7 @@ import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.HoverEvent;
 import net.minecraft.network.chat.MutableComponent;
+import net.minecraft.util.Util;
 import org.jspecify.annotations.Nullable;
 
 /**
@@ -32,9 +43,14 @@ import org.jspecify.annotations.Nullable;
 public final class ImgCommand {
     private static final SuggestionProvider<FabricClientCommandSource> SAVED_NAMES =
         (c, b) -> SharedSuggestionProvider.suggest(ImgPrevClient.SAVED.all().keySet(), b);
-    /** Newest first; enough for recent screenshots without flooding the list. */
     private static final SuggestionProvider<FabricClientCommandSource> SCREENSHOTS =
-        (c, b) -> SharedSuggestionProvider.suggest(Uploader.images(screenshots(c.getSource().getClient())).stream().limit(30), b);
+        (c, b) -> suggestImages(screenshots(c.getSource().getClient()), b, c.getSource().getClient());
+    /** The newest matches; enough for recent screenshots without flooding the list. */
+    static final int MAX_SUGGESTED = 30;
+
+    /** The screenshots folder's images, newest first, as of {@link #listedAt}, the folder's own modified time. Render thread. */
+    private static CompletableFuture<List<String>> listing = CompletableFuture.completedFuture(List.of());
+    private static @Nullable FileTime listedAt;
 
     private ImgCommand() {}
 
@@ -59,6 +75,24 @@ public final class ImgCommand {
                     .executes(c -> remove(c.getSource(), StringArgumentType.getString(c, "name")))))
             .then(ClientCommands.argument("name", StringArgumentType.word()).suggests(SAVED_NAMES)
                 .executes(c -> send(c.getSource(), StringArgumentType.getString(c, "name")))));
+    }
+
+    /**
+     * Asked for on every key press, and a full folder takes a while to list, so that happens in the background, and
+     * again only once a file has been added or removed. The game expects the answer on the render thread.
+     */
+    static CompletableFuture<Suggestions> suggestImages(Path dir, SuggestionsBuilder b, Executor renderThread) {
+        FileTime changed;
+        try { changed = Files.getLastModifiedTime(dir); } catch (IOException e) { changed = null; }   // no such folder yet
+        if (!Objects.equals(changed, listedAt)) {
+            listedAt = changed;
+            listing = CompletableFuture.supplyAsync(() -> Uploader.images(dir), Util.ioPool());
+        }
+        String typed = b.getRemaining().toLowerCase(Locale.ROOT);
+        return listing.thenApplyAsync(names -> {
+            names.stream().filter(n -> SharedSuggestionProvider.matchesSubStr(typed, n.toLowerCase(Locale.ROOT))).limit(MAX_SUGGESTED).forEach(b::suggest);
+            return b.build();
+        }, renderThread);
     }
 
     private static int usage(FabricClientCommandSource src, String how) {
