@@ -8,6 +8,7 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.UncheckedIOException;
 import java.net.ConnectException;
 import java.net.URI;
 import java.net.URISyntaxException;
@@ -66,6 +67,8 @@ public final class Uploader {
     private static final Executor POOL = Executors.newSingleThreadExecutor(SafeHttp.daemon("imgprev-upload"));
     private static volatile @Nullable URI testServer;
 
+    private record Listed(String name, FileTime modified) {}
+
     record Prepared(byte[] bytes, String ext) {}
 
     /** An upload's address on the site, and the token for it. */
@@ -80,9 +83,10 @@ public final class Uploader {
     public static List<String> images(Path dir) {
         try (Stream<Path> files = Files.list(dir)) {
             return files.filter(p -> extension(p.getFileName().toString()).isPresent() && isOwnFile(p))
-                .sorted(Comparator.comparing(Uploader::modified).reversed())
-                .map(p -> p.getFileName().toString()).toList();
-        } catch (IOException e) {
+                .map(p -> new Listed(p.getFileName().toString(), modified(p)))   // read once each: sorting compares many times
+                .sorted(Comparator.comparing(Listed::modified).reversed())
+                .map(Listed::name).toList();
+        } catch (IOException | UncheckedIOException e) {   // the second if the folder stops answering partway
             return List.of();
         }
     }
