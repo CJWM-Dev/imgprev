@@ -35,6 +35,7 @@ if (mcProps.getProperty("renderpearl") == "true") {
     def renamed = tasks.register("renameGpuImports", Sync) {
         from clientSrc
         into layout.buildDirectory.dir("renderpearl/client")
+        inputs.property("renames", renames)   // Gradle doesn't look inside the filter, so a changed list wouldn't rerun this
         filter { String line -> line.startsWith("import ") ? renames.inject(line) { l, r -> l.replace(r.key, r.value) } : line }
     }
     sourceSets.client.java.srcDirs = [renamed]
