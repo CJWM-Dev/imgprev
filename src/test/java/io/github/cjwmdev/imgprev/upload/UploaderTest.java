@@ -4,6 +4,7 @@ import static org.junit.jupiter.api.Assertions.assertArrayEquals;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
 import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
 import com.sun.net.httpserver.HttpServer;
@@ -14,14 +15,22 @@ import java.awt.image.BufferedImage;
 import java.io.ByteArrayInputStream;
 import java.io.ByteArrayOutputStream;
 import java.io.IOException;
+import java.io.OutputStream;
+import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.net.URI;
+import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
+import java.time.Duration;
 import java.util.List;
 import java.util.Random;
+import java.util.concurrent.CompletableFuture;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.imageio.ImageIO;
 import net.minecraft.SharedConstants;
@@ -106,6 +115,39 @@ class UploaderTest {
         assertThrows(MediaException.class, () -> Uploader.token(UploadMode.TEMPORARY, "https://files.catbox.moe/abc123.png"), "wrong host for the mode");
         assertThrows(MediaException.class, () -> Uploader.token(UploadMode.PERMANENT, "https://files.catbox.moe/abc123.exe"), "not an image link");
         assertThrows(MediaException.class, () -> Uploader.token(UploadMode.PERMANENT, ""));
+    }
+
+    /** A site that accepts the upload, answers with {@code start} and then goes quiet until the client hangs up. */
+    void assertGivesUp(String start) throws Exception {
+        try (ServerSocket site = new ServerSocket(0, 1, InetAddress.getLoopbackAddress())) {
+            CompletableFuture<Boolean> hungUp = new CompletableFuture<>();
+            Thread.ofVirtual().start(() -> {
+                try (Socket s = site.accept()) {
+                    s.getOutputStream().write(start.getBytes(StandardCharsets.US_ASCII));
+                    s.getInputStream().transferTo(OutputStream.nullOutputStream());   // returns once the client closes
+                    hungUp.complete(true);
+                } catch (IOException e) {
+                    hungUp.complete(true);
+                }
+            });
+            URI endpoint = URI.create("http://127.0.0.1:" + site.getLocalPort() + "/api.php");
+            Uploader.Prepared p = Uploader.prepare(png(4, 4, false), 1 << 20, 64);
+            HttpTimeoutException e = assertTimeoutPreemptively(Duration.ofSeconds(20), () -> assertThrows(HttpTimeoutException.class,
+                () -> Uploader.post(endpoint, UploadMode.TEMPORARY, "1h", p, Duration.ofMillis(500))));
+            assertEquals("Litterbox took too long to answer", Uploader.describe(e, UploadMode.TEMPORARY));
+            assertTrue(hungUp.get(10, TimeUnit.SECONDS), "the connection is closed too");
+        }
+    }
+
+    @Test void sitesThatNeverFinishAnsweringAreGivenUpOn() throws Exception {
+        assertGivesUp("");
+        assertGivesUp("HTTP/1.1 200 OK\r\nContent-Length: 40\r\n\r\nhttps://litter");   // headers in time, the rest never
+    }
+
+    @Test void endlessAnswersAreCutOff() throws Exception {
+        URI endpoint = serve(200, "x".repeat(Uploader.MAX_REPLY + 1), new AtomicReference<>(), new AtomicReference<>());
+        Uploader.Prepared p = Uploader.prepare(png(4, 4, false), 1 << 20, 64);
+        assertThrows(IOException.class, () -> Uploader.post(endpoint, UploadMode.TEMPORARY, "1h", p));
     }
 
     @Test void onlyImagesAreSentAndBigStillsAreShrunk() throws Exception {

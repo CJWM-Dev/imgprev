@@ -17,6 +17,7 @@ import java.net.http.HttpClient;
 import java.net.http.HttpConnectTimeoutException;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.HttpResponse.BodyHandlers;
 import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -33,8 +34,11 @@ import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
 import java.util.stream.Stream;
 import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
@@ -59,8 +63,10 @@ public final class Uploader {
     static final int MAX_SIDE = 2560;
     /** Files bigger than this aren't even read. */
     static final long MAX_FILE = 64L << 20;
-    /** From sending the request to the answer; an 8 MB upload needs about 0.4 Mbit/s to make it. */
+    /** From sending the request to the end of the answer; an 8 MB upload needs about 0.4 Mbit/s to make it. */
     static final Duration WAIT = Duration.ofSeconds(180);
+    /** The answer is one line, or an error page. */
+    static final int MAX_REPLY = 1 << 20;
     private static final HttpClient HTTP = HttpClient.newBuilder()
         .connectTimeout(Duration.ofSeconds(30)).followRedirects(HttpClient.Redirect.NEVER).build();
     /** One upload at a time, in the order asked for. */
@@ -209,18 +215,34 @@ public final class Uploader {
         return out.toByteArray();
     }
 
-    /** Sends the file; returns the site's answer, which on success is the file's link. */
     static String post(URI endpoint, UploadMode mode, String lifetime, Prepared p) throws IOException, InterruptedException {
+        return post(endpoint, mode, lifetime, p, WAIT);
+    }
+
+    /**
+     * Sends the file; returns the site's answer, which on success is the file's link. {@code limit} is for all of it:
+     * {@link HttpRequest#timeout} stops counting at the headers, so an answer that never finished would hold up every later upload.
+     */
+    static String post(URI endpoint, UploadMode mode, String lifetime, Prepared p, Duration limit) throws IOException, InterruptedException {
         Map<String, String> fields = new LinkedHashMap<>();
         fields.put("reqtype", "fileupload");
         if (mode == UploadMode.TEMPORARY) fields.put("time", lifetime);
         String boundary = "ImgPrev" + UUID.randomUUID().toString().replace("-", "");
-        HttpRequest req = HttpRequest.newBuilder(endpoint).timeout(WAIT)
+        HttpRequest req = HttpRequest.newBuilder(endpoint)
             .header("User-Agent", SafeHttp.USER_AGENT)
             .header("Content-Type", "multipart/form-data; boundary=" + boundary)
             .POST(HttpRequest.BodyPublishers.ofByteArray(multipart(boundary, fields, "image." + p.ext(), p.bytes())))
             .build();
-        HttpResponse<String> r = HTTP.send(req, HttpResponse.BodyHandlers.ofString());
+        CompletableFuture<HttpResponse<String>> sending = HTTP.sendAsync(req, BodyHandlers.limiting(BodyHandlers.ofString(), MAX_REPLY));
+        HttpResponse<String> r;
+        try {
+            r = sending.get(limit.toMillis(), TimeUnit.MILLISECONDS);
+        } catch (TimeoutException e) {
+            sending.cancel(true);
+            throw new HttpTimeoutException("upload took too long");
+        } catch (ExecutionException e) {
+            throw SafeHttp.unwrap(e) instanceof IOException io ? io : new IOException(e.getCause());
+        }
         String reply = r.body() == null ? "" : r.body().strip();
         if (r.statusCode() != 200) throw new MediaException(refusal(mode, r.statusCode(), reply));
         return reply;
