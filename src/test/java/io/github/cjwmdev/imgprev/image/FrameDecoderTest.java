@@ -250,6 +250,27 @@ class FrameDecoderTest {
         assertArrayEquals(new int[] {480, 270}, FrameDecoder.withinBudget(480, 270, 100));   // a typical GIF fits as is
     }
 
+    @Test void pixelsMatchGetRgbForEveryLayout() {
+        java.util.Random random = new java.util.Random(1);
+        for (int type = BufferedImage.TYPE_INT_RGB; type <= BufferedImage.TYPE_BYTE_INDEXED; type++) {
+            BufferedImage img = new BufferedImage(37, 11, type);
+            for (int i = 0; i < 37 * 11; i++) img.setRGB(i % 37, i / 37, random.nextInt());
+            assertArrayEquals(img.getRGB(0, 0, 37, 11, null, 0, 37), FrameDecoder.argb(img), "type " + type);
+            BufferedImage part = img.getSubimage(3, 2, 20, 5);   // shares the bigger image's buffer
+            assertArrayEquals(part.getRGB(0, 0, 20, 5, null, 0, 20), FrameDecoder.argb(part), "part of type " + type);
+        }
+    }
+
+    /** Sums over a box this big don't fit an int: one white pixel in 16.7M opaque black ones, then all white. */
+    @Test void hugeBoxesDontOverflow() {
+        int[] src = new int[4096 * 4096];
+        Arrays.fill(src, 0xFF000000);
+        src[0] = 0xFFFFFFFF;
+        assertArrayEquals(new int[] {0xFF000000}, FrameDecoder.resize(src, 4096, 4096, 1, 1));
+        Arrays.fill(src, 0xFFFFFFFF);
+        assertArrayEquals(new int[] {0xFFFFFFFF}, FrameDecoder.resize(src, 4096, 4096, 1, 1));
+    }
+
     @Test void downscaleWeightsColourByAlpha() {
         int[] out = FrameDecoder.resize(new int[] {0xFFFFFFFF, 0x00000000}, 2, 1, 1, 1);
         assertEquals(127, out[0] >>> 24);

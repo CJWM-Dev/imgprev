@@ -2,6 +2,7 @@ package io.github.cjwmdev.imgprev.image;
 
 import com.twelvemonkeys.imageio.plugins.webp.WebPImageReaderSpi;
 import java.awt.image.BufferedImage;
+import java.awt.image.DataBufferByte;
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -128,7 +129,7 @@ public final class FrameDecoder {
         if (step > 1) param.setSourceSubsampling(step, step, 0, 0);
         BufferedImage img = reader.read(0, param);
         int iw = img.getWidth(), ih = img.getHeight();
-        int[] px = resize(img.getRGB(0, 0, iw, ih, null, 0, iw), iw, ih, size[0], size[1]);
+        int[] px = resize(argb(img), iw, ih, size[0], size[1]);
         return new Frames<>(size[0], size[1], w, h, List.of(sink.accept(px, size[0], size[1])), new int[] {0});
     }
 
@@ -268,10 +269,36 @@ public final class FrameDecoder {
         return new int[] {Math.max(w, reader.getWidth(0)), Math.max(h, reader.getHeight(0))};
     }
 
+    /**
+     * The image's pixels as non-premultiplied ARGB. {@code getRGB} asks the colour model about every pixel, so the
+     * layouts ImageIO's readers really return (and nothing with a padded or shared buffer) are unpacked directly.
+     */
+    static int[] argb(BufferedImage img) {
+        int w = img.getWidth(), h = img.getHeight(), n = w * h, type = img.getType();
+        byte[] b = img.getRaster().getDataBuffer() instanceof DataBufferByte buf ? buf.getData() : new byte[0];
+        if (type == BufferedImage.TYPE_3BYTE_BGR && b.length == 3 * n) {
+            int[] px = new int[n];
+            for (int i = 0, at = 0; i < n; i++, at += 3) px[i] = 0xFF000000 | (b[at + 2] & 0xFF) << 16 | (b[at + 1] & 0xFF) << 8 | b[at] & 0xFF;
+            return px;
+        }
+        if (type == BufferedImage.TYPE_4BYTE_ABGR && b.length == 4 * n) {
+            int[] px = new int[n];
+            for (int i = 0, at = 0; i < n; i++, at += 4) px[i] = b[at] << 24 | (b[at + 3] & 0xFF) << 16 | (b[at + 2] & 0xFF) << 8 | b[at + 1] & 0xFF;
+            return px;
+        }
+        if (type == BufferedImage.TYPE_BYTE_INDEXED && b.length == n) {
+            int[] palette = new int[256], px = new int[n];
+            for (int i = 0; i < 256; i++) palette[i] = img.getColorModel().getRGB(i);
+            for (int i = 0; i < n; i++) px[i] = palette[b[i] & 0xFF];
+            return px;
+        }
+        return img.getRGB(0, 0, w, h, null, 0, w);
+    }
+
     /** Draws a frame onto the canvas: alpha-blended (source-over) or, with {@code blend} off, replacing pixels outright. */
     static void paint(int[] canvas, int cw, int ch, BufferedImage img, int left, int top, boolean blend) {
         int w = img.getWidth(), h = img.getHeight();
-        int[] px = img.getRGB(0, 0, w, h, null, 0, w);
+        int[] px = argb(img);
         int x0 = onCanvas(left, cw), x1 = onCanvas((long) left + w, cw), y0 = onCanvas(top, ch), y1 = onCanvas((long) top + h, ch);
         for (int y = y0; y < y1; y++) {
             for (int x = x0; x < x1; x++) {
@@ -325,11 +352,12 @@ public final class FrameDecoder {
     /** Box-filter downscale with alpha-weighted colour (transparent pixels don't darken edges). */
     static int[] resize(int[] src, int sw, int sh, int dw, int dh) {
         if (sw == dw && sh == dh) return src.clone();
-        int[] dst = new int[dw * dh];
+        int[] dst = new int[dw * dh], xs = new int[dw + 1];   // output column dx starts at source column xs[dx]
+        for (int dx = 0; dx <= dw; dx++) xs[dx] = (int) ((long) dx * sw / dw);
         for (int dy = 0; dy < dh; dy++) {
             int y0 = (int) ((long) dy * sh / dh), y1 = Math.max(y0 + 1, (int) ((long) (dy + 1) * sh / dh));
             for (int dx = 0; dx < dw; dx++) {
-                int x0 = (int) ((long) dx * sw / dw), x1 = Math.max(x0 + 1, (int) ((long) (dx + 1) * sw / dw));
+                int x0 = xs[dx], x1 = Math.max(x0 + 1, xs[dx + 1]);
                 long a = 0, r = 0, g = 0, b = 0;
                 for (int y = y0; y < y1; y++) {
                     for (int x = x0; x < x1; x++) {
@@ -339,11 +367,14 @@ public final class FrameDecoder {
                 }
                 if (a == 0) continue;
                 int n = (y1 - y0) * (x1 - x0);
-                dst[dy * dw + dx] = (int) (a / n) << 24 | (int) (r / a) << 16 | (int) (g / a) << 8 | (int) (b / a);
+                dst[dy * dw + dx] = div(a, n) << 24 | div(r, a) << 16 | div(g, a) << 8 | div(b, a);
             }
         }
         return dst;
     }
+
+    /** {@code x / y}, neither negative. An int division is several times faster than a long one, and nearly every box fits. */
+    static int div(long x, long y) { return (x | y) <= Integer.MAX_VALUE ? (int) x / (int) y : (int) (x / y); }
 
     static @Nullable IIOMetadataNode child(IIOMetadataNode parent, String name) {
         for (var n = parent.getFirstChild(); n != null; n = n.getNextSibling()) if (name.equals(n.getNodeName())) return (IIOMetadataNode) n;
