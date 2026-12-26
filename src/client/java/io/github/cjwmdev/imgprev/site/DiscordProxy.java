@@ -22,7 +22,8 @@ public final class DiscordProxy {
         if (u.getHost() == null || !HOST.matcher(u.getHost().toLowerCase(Locale.ROOT)).matches() || u.getRawPath() == null) return Optional.empty();
         Matcher m = PATH.matcher(u.getRawPath());
         if (!m.matches()) return Optional.empty();
-        try { return Optional.of(URI.create("https://" + m.group(1).toLowerCase(Locale.ROOT) + m.group(2))); }
+        // URI takes a name that can't be a host ("a..b") without complaint, but its getHost() is then null.
+        try { return Optional.of(URI.create("https://" + m.group(1).toLowerCase(Locale.ROOT) + m.group(2))).filter(o -> o.getHost() != null); }
         catch (IllegalArgumentException e) { return Optional.empty(); }
     }
 }
