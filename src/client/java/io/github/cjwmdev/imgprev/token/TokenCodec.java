@@ -32,8 +32,9 @@ public final class TokenCodec {
     public static Optional<String> encode(String url) {
         URI uri;
         try { uri = new URI(url); } catch (URISyntaxException e) { return Optional.empty(); }
-        if (!"https".equalsIgnoreCase(uri.getScheme()) || uri.getHost() == null) return Optional.empty();
+        if (!"https".equalsIgnoreCase(uri.getScheme())) return Optional.empty();
         uri = DiscordProxy.unwrap(uri).orElse(uri);
+        if (uri.getHost() == null) return Optional.empty();   // after unwrapping: a proxied "a..b" isn't a host name either
         // Several codecs can share a host (Discord emoji + attachments), so try each until one accepts the path.
         for (SiteCodec c : SiteRegistry.byHost(uri.getHost().toLowerCase(Locale.ROOT))) {
             Optional<String> p = c.payloadFrom(uri).filter(s -> c.payloadPattern().matcher(s).matches()).flatMap(s -> compact(c, s));

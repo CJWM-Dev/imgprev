@@ -103,6 +103,8 @@ class TokenCodecTest {
         "https://images-ext-1.discordapp.net/external/sig/http/media.tenor.com/1S3s5iesWX0AAAAC/x.gif",
         "https://images-ext-1.discordapp.net.evil.com/external/sig/https/media.tenor.com/1S3s5iesWX0AAAAC/x.gif",
         "https://images-ext-1.discordapp.net/attachments/1/2/x.png",
+        "https://images-ext-1.discordapp.net/external/sig/https/a..b/x.png",   // not host names, so the unwrapped link has no host
+        "https://images-ext-1.discordapp.net/external/sig/https/-/x.png",
         "https://giphy.com/explore/cat",
         "https://cdn.discordapp.com/attachments/1100000000000000001/1300000000000000002/image.png",
         "https://i.gyazo.com/0123.png",
