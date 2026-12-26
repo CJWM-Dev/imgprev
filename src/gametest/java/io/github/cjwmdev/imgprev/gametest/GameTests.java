@@ -48,6 +48,12 @@ final class GameTests {
         });
     }
 
+    /** Puts the text on the clipboard back, since the tests use the system's own; for try-with-resources. */
+    static Restore keepClipboard(ClientGameTestContext ctx) {
+        String before = clipboard(ctx);
+        return () -> setClipboard(ctx, before);
+    }
+
     /** Opens chat, types {@code text}, presses Enter, and waits until that chat screen has gone. */
     static void typeInChat(ClientGameTestContext ctx, String text) {
         ctx.setScreen(() -> new ChatScreen("", false));

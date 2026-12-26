@@ -32,8 +32,8 @@ public final class SendingClientGameTest implements FabricClientGameTest {
     static final String POSTIMAGES_PAGE = "https://postimg.cc/PCDc5McC";
 
     @Override public void runTest(ClientGameTestContext ctx) {
-        String original = clipboard(ctx);   // the test uses the OS clipboard; put text back afterwards
-        try (TestSingleplayerContext sp = ctx.worldBuilder().create(); GameTests.Restore config = GameTests.keepConfig(ctx)) {
+        try (TestSingleplayerContext sp = ctx.worldBuilder().create(); GameTests.Restore config = GameTests.keepConfig(ctx);
+             GameTests.Restore copied = GameTests.keepClipboard(ctx)) {
             sp.getConnection().waitForChunksRender();
             setClipboard(ctx, "untouched");
 
@@ -108,8 +108,6 @@ public final class SendingClientGameTest implements FabricClientGameTest {
             typeInChat(ctx, "plain " + GIPHY);
             ctx.waitFor(mc -> lastChat(mc).startsWith("<Player0> plain"));
             assertEquals("<Player0> plain " + GIPHY, lastChat(ctx), "unconverted when off");
-        } finally {
-            setClipboard(ctx, original);
         }
     }
 }

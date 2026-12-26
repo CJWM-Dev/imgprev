@@ -38,7 +38,8 @@ public final class UploadClientGameTest implements FabricClientGameTest {
         AtomicReference<String> reply = new AtomicReference<>(LITTERBOX), sent = new AtomicReference<>("");
         HttpServer server = start(status, reply, sent);
         Uploader.useTestServer(URI.create("http://127.0.0.1:" + server.getAddress().getPort() + "/api.php"));
-        try (TestSingleplayerContext sp = ctx.worldBuilder().create(); GameTests.Restore config = GameTests.keepConfig(ctx)) {
+        try (TestSingleplayerContext sp = ctx.worldBuilder().create(); GameTests.Restore config = GameTests.keepConfig(ctx);
+             GameTests.Restore copied = GameTests.keepClipboard(ctx)) {
             sp.getConnection().waitForChunksRender();
 
             // F2: the "Saved screenshot as …" line gets a button that types the upload command.

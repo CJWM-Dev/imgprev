@@ -19,9 +19,8 @@ public final class ImgLinkClientGameTest implements FabricClientGameTest {
     static final String URL = "https://media4.giphy.com/media/kj8RVuDxh4x7W/giphy.gif";
 
     @Override public void runTest(ClientGameTestContext ctx) {
-        String original = clipboard(ctx);   // the test uses the OS clipboard; put text back afterwards
         String token = TokenCodec.encode(URL).orElseThrow();
-        try (TestSingleplayerContext sp = ctx.worldBuilder().create()) {
+        try (TestSingleplayerContext sp = ctx.worldBuilder().create(); GameTests.Restore copied = GameTests.keepClipboard(ctx)) {
             sp.getConnection().waitForChunksRender();
 
             // Unsupported clipboard: error, clipboard untouched.
@@ -45,8 +44,6 @@ public final class ImgLinkClientGameTest implements FabricClientGameTest {
             assertEquals(URL, clipboard(ctx), "clipboard after /imglink chat");
             ctx.takeScreenshot("imglink-chat");
             ctx.getInput().pressKey(InputConstants.KEY_ESCAPE);
-        } finally {
-            setClipboard(ctx, original);
         }
     }
 }

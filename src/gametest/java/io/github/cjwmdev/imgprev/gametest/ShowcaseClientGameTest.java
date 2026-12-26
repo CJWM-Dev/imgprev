@@ -44,7 +44,8 @@ public final class ShowcaseClientGameTest implements FabricClientGameTest {
 
     @Override public void runTest(ClientGameTestContext ctx) {
         if (!Boolean.getBoolean("imgprev.gametest.showcase")) return;
-        try (TestSingleplayerContext sp = ctx.worldBuilder().create(); GameTests.Restore config = GameTests.keepConfig(ctx)) {
+        try (TestSingleplayerContext sp = ctx.worldBuilder().create(); GameTests.Restore config = GameTests.keepConfig(ctx);
+             GameTests.Restore copied = GameTests.keepClipboard(ctx)) {
             sp.getConnection().waitForChunksRender();
             ctx.getInput().resizeWindow(1920, 1080);
             gui(ctx, 3);

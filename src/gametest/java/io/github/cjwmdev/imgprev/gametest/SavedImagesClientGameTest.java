@@ -31,10 +31,9 @@ public final class SavedImagesClientGameTest implements FabricClientGameTest {
     static final String IMGUR = "https://i.imgur.com/AbC12xY.png";
 
     @Override public void runTest(ClientGameTestContext ctx) {
-        String original = clipboard(ctx);   // the test uses the OS clipboard; put text back afterwards
         String gif = TokenCodec.encode(GIPHY).orElseThrow();
         try (TestSingleplayerContext sp = ctx.worldBuilder().create(); GameTests.Restore config = GameTests.keepConfig(ctx);
-             GameTests.Restore saved = keepSaved(ctx)) {
+             GameTests.Restore saved = keepSaved(ctx); GameTests.Restore copied = GameTests.keepClipboard(ctx)) {
             sp.getConnection().waitForChunksRender();
             ctx.runOnClient(mc -> List.copyOf(ImgPrevClient.SAVED.all().keySet()).forEach(ImgPrevClient.SAVED::remove));
 
@@ -90,8 +89,6 @@ public final class SavedImagesClientGameTest implements FabricClientGameTest {
             typeInChat(ctx, "/img funnycat");
             assertEquals("Nothing is saved as funnycat. /img list shows your saved images.", lastChat(ctx), "removed");
             assertTrue(!fileText().contains("\"funnycat\""), "removed from the file");
-        } finally {
-            setClipboard(ctx, original);
         }
     }
 
