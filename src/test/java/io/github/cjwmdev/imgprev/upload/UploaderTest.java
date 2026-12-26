@@ -33,6 +33,7 @@ import java.util.Random;
 import java.util.concurrent.CompletableFuture;
 import java.util.concurrent.CompletionException;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.imageio.ImageIO;
 import net.minecraft.SharedConstants;
@@ -49,6 +50,7 @@ import org.junit.jupiter.api.io.TempDir;
 class UploaderTest {
     @TempDir Path dir;
     HttpServer server;
+    final AtomicInteger length = new AtomicInteger(-1);
 
     @AfterEach void stop() { if (server != null) server.stop(0); }
 
@@ -67,6 +69,8 @@ class UploaderTest {
         server.createContext("/api.php", ex -> {
             body.set(ex.getRequestBody().readAllBytes());
             type.set(ex.getRequestHeaders().getFirst("Content-Type"));
+            String declared = ex.getRequestHeaders().getFirst("Content-Length");
+            length.set(declared == null ? -1 : Integer.parseInt(declared));
             byte[] out = reply.getBytes(StandardCharsets.UTF_8);
             ex.sendResponseHeaders(status, out.length);
             ex.getResponseBody().write(out);
@@ -92,6 +96,7 @@ class UploaderTest {
         assertTrue(sent.contains("name=\"reqtype\"\r\n\r\nfileupload\r\n"), sent);
         assertTrue(sent.contains("name=\"time\"\r\n\r\n24h\r\n"), sent);
         assertTrue(sent.contains("name=\"fileToUpload\"; filename=\"image.png\""), "neutral file name");
+        assertEquals(body.get().length, length.get(), "the length is declared up front, not sent in chunks");
         assertTrue(sent.endsWith("\r\n--" + boundary + "--\r\n"));
         int start = sent.indexOf("\r\n\r\n", sent.indexOf("fileToUpload")) + 4;
         byte[] file = Arrays.copyOfRange(body.get(), start, start + png.length);

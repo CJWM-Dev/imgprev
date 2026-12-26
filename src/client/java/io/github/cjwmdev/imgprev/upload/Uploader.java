@@ -16,10 +16,10 @@ import java.net.UnknownHostException;
 import java.net.http.HttpClient;
 import java.net.http.HttpConnectTimeoutException;
 import java.net.http.HttpRequest;
+import java.net.http.HttpRequest.BodyPublishers;
 import java.net.http.HttpResponse;
 import java.net.http.HttpResponse.BodyHandlers;
 import java.net.http.HttpTimeoutException;
-import java.nio.charset.StandardCharsets;
 import java.nio.file.FileSystemException;
 import java.nio.file.Files;
 import java.nio.file.InvalidPathException;
@@ -259,7 +259,7 @@ public final class Uploader {
         HttpRequest req = HttpRequest.newBuilder(endpoint)
             .header("User-Agent", SafeHttp.USER_AGENT)
             .header("Content-Type", "multipart/form-data; boundary=" + boundary)
-            .POST(HttpRequest.BodyPublishers.ofByteArray(multipart(boundary, fields, "image." + p.ext(), p.bytes())))
+            .POST(multipart(boundary, fields, "image." + p.ext(), p.bytes()))
             .build();
         CompletableFuture<HttpResponse<String>> sending = HTTP.sendAsync(req, BodyHandlers.limiting(BodyHandlers.ofString(), MAX_REPLY));
         HttpResponse<String> r;
@@ -292,17 +292,14 @@ public final class Uploader {
     }
 
     /** The upload sends a neutral file name, never the one on disk. */
-    static byte[] multipart(String boundary, Map<String, String> fields, String fileName, byte[] file) {
-        ByteArrayOutputStream out = new ByteArrayOutputStream(file.length + 512);
-        fields.forEach((k, v) -> write(out, "--" + boundary + "\r\nContent-Disposition: form-data; name=\"" + k + "\"\r\n\r\n" + v + "\r\n"));
-        write(out, "--" + boundary + "\r\nContent-Disposition: form-data; name=\"fileToUpload\"; filename=\"" + fileName
+    static HttpRequest.BodyPublisher multipart(String boundary, Map<String, String> fields, String fileName, byte[] file) {
+        StringBuilder head = new StringBuilder();
+        fields.forEach((k, v) -> head.append("--" + boundary + "\r\nContent-Disposition: form-data; name=\"" + k + "\"\r\n\r\n" + v + "\r\n"));
+        head.append("--" + boundary + "\r\nContent-Disposition: form-data; name=\"fileToUpload\"; filename=\"" + fileName
             + "\"\r\nContent-Type: application/octet-stream\r\n\r\n");
-        out.writeBytes(file);
-        write(out, "\r\n--" + boundary + "--\r\n");
-        return out.toByteArray();
+        return BodyPublishers.concat(BodyPublishers.ofString(head.toString()), BodyPublishers.ofByteArray(file),
+            BodyPublishers.ofString("\r\n--" + boundary + "--\r\n"));
     }
-
-    private static void write(ByteArrayOutputStream out, String s) { out.writeBytes(s.getBytes(StandardCharsets.UTF_8)); }
 
     /** The token for the site's answer, if it's a link to the file on the host this mode uploads to. */
     static String token(UploadMode mode, String reply) throws MediaException {
