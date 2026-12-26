@@ -187,10 +187,10 @@ public final class FrameDecoder {
                                  Placements placements) throws IOException {
         checkSize(cw, ch);
         int sourceFrames = sourceFrames(total, cw, ch);
-        int keep = Math.min(sourceFrames, MAX_FRAMES);
+        int step = total > 0 ? Math.ceilDiv(sourceFrames, MAX_FRAMES) : 1;
+        int keep = Math.min(Math.ceilDiv(sourceFrames, step), MAX_FRAMES);
         int[] fitted = fit(cw, ch, maxW, maxH);
         int[] out = withinBudget(fitted[0], fitted[1], keep);
-        int step = total > 0 ? Math.ceilDiv(sourceFrames, keep) : 1;
 
         int[] canvas = new int[cw * ch];
         int[] saved = null;   // the canvas before a restoreToPrevious frame

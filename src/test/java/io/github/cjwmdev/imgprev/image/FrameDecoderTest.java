@@ -164,6 +164,16 @@ class FrameDecoderTest {
         assertEquals(frames.length * 30, Arrays.stream(f.delaysMs()).sum());
     }
 
+    /** 241 frames keep every 2nd, so 121 share the pixel budget: they fit at full size, where 240 wouldn't. */
+    @Test void onlyKeptFramesCountTowardsThePixelBudget() throws IOException {
+        BufferedImage img = solid(300, 300, RED);
+        FrameDecoder.Frames<int[]> f = FrameDecoder.animate(i -> img, 300, 300, FrameDecoder.MAX_FRAMES + 1, 1024, 1024,
+            (px, w, h) -> new int[0], i -> new FrameDecoder.Placement(0, 0, 50, FrameDecoder.Dispose.NONE, true));
+        assertEquals(121, f.count());
+        assertEquals(300, f.w());
+        assertEquals(241 * 50, Arrays.stream(f.delaysMs()).sum());
+    }
+
     @Test void largeFramesAreAllKept() throws IOException {
         Frame[] frames = new Frame[40];
         for (int i = 0; i < frames.length; i++) frames[i] = new Frame(solid(300, 300, i % 2 == 0 ? RED : BLUE), 0, 0, 10, "none");
