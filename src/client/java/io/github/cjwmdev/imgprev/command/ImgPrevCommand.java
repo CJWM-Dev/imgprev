@@ -17,6 +17,7 @@ import io.github.cjwmdev.imgprev.upload.UploadMode;
 import java.util.Locale;
 import java.util.Optional;
 import java.util.function.BiConsumer;
+import java.util.function.BiFunction;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.fabricmc.loader.api.FabricLoader;
@@ -39,12 +40,18 @@ public final class ImgPrevCommand {
     public static void register(CommandDispatcher<FabricClientCommandSource> d, CommandBuildContext ctx) {
         LiteralArgumentBuilder<FabricClientCommandSource> site = ClientCommands.literal("site");
         for (SiteCodec c : SiteRegistry.all()) {
-            site.then(ClientCommands.literal(c.name())
-                .then(editing("on", (src, cfg) -> setSite(src, cfg, c, true)))
-                .then(editing("off", (src, cfg) -> setSite(src, cfg, c, false))));
+            site.then(onOff(c.name(), (cfg, on) -> {
+                cfg.setSiteEnabled(c.code(), on);
+                ChatImages.refreshChat();
+                return c.name() + " previews " + (on ? "on" : "off");
+            }));
         }
         LiteralCommandNode<FabricClientCommandSource> colour = colour().build();
-        d.register(ClientCommands.literal("imgprev")
+        d.register(onOff("imgprev", (cfg, on) -> {
+                cfg.renderEnabled = on;
+                ChatImages.refreshChat();
+                return on ? "Image previews on" : "Image previews off";
+            })
             .requires(FabricClientCommandSource::attended)
             .executes(c -> status(c.getSource()))
             .then(ClientCommands.literal("settings").executes(c -> openSettings(c.getSource())))
@@ -58,22 +65,12 @@ public final class ImgPrevCommand {
                 return 1;
             })))
             .then(ClientCommands.literal("color").redirect(colour))
-            .then(editing("on", (src, cfg) -> { cfg.renderEnabled = true; ChatImages.refreshChat(); src.sendFeedback(Component.literal("Image previews on")); }))
-            .then(editing("off", (src, cfg) -> { cfg.renderEnabled = false; ChatImages.refreshChat(); src.sendFeedback(Component.literal("Image previews off")); }))
-            .then(ClientCommands.literal("shift")
-                .then(editing("on", (src, cfg) -> { cfg.requireShift = true; src.sendFeedback(Component.literal("Previews need Shift held")); }))
-                .then(editing("off", (src, cfg) -> { cfg.requireShift = false; src.sendFeedback(Component.literal("Previews show on hover")); })))
-            .then(ClientCommands.literal("chatimages")
-                .then(editing("on", (src, cfg) -> {
-                    cfg.imagesInChat = true;
+            .then(onOff("shift", (cfg, on) -> { cfg.requireShift = on; return on ? "Previews need Shift held" : "Previews show on hover"; }))
+            .then(onOff("chatimages", (cfg, on) -> {
+                    cfg.imagesInChat = on;
                     ChatImages.refreshChat();
-                    src.sendFeedback(Component.literal("Images show in chat, " + cfg.chatImageLines + " lines tall. They download as they appear"));
-                }))
-                .then(editing("off", (src, cfg) -> {
-                    cfg.imagesInChat = false;
-                    ChatImages.refreshChat();
-                    src.sendFeedback(Component.literal("Images show when you hover their label"));
-                }))
+                    return on ? "Images show in chat, " + cfg.chatImageLines + " lines tall. They download as they appear" : "Images show when you hover their label";
+                })
                 .then(ClientCommands.argument("lines", IntegerArgumentType.integer(ImgPrevConfig.MIN_CHAT_IMAGE_LINES, ImgPrevConfig.MAX_CHAT_IMAGE_LINES))
                     .executes(c -> {
                         ImgPrevConfig cfg = ImgPrevClient.CONFIG;
@@ -84,15 +81,18 @@ public final class ImgPrevCommand {
                             + (cfg.imagesInChat ? "" : " (turn them on with /imgprev chatimages on)")));
                         return 1;
                     })))
-            .then(ClientCommands.literal("autoconvert")
-                .then(editing("on", (src, cfg) -> { cfg.autoConvertLinks = true; src.sendFeedback(Component.literal("Image links in messages you send become tokens")); }))
-                .then(editing("off", (src, cfg) -> { cfg.autoConvertLinks = false; src.sendFeedback(Component.literal("Links are sent as typed")); })))
-            .then(ClientCommands.literal("shortcuts")
-                .then(editing("on", (src, cfg) -> { cfg.savedNameShortcuts = true; src.sendFeedback(Component.literal(":name: in messages you send becomes that saved image")); }))
-                .then(editing("off", (src, cfg) -> { cfg.savedNameShortcuts = false; src.sendFeedback(Component.literal(":name: is sent as typed")); })))
-            .then(ClientCommands.literal("instantsend")
-                .then(editing("on", (src, cfg) -> { cfg.sendSavedImmediately = true; src.sendFeedback(Component.literal("/img <name> sends the image straight away")); }))
-                .then(editing("off", (src, cfg) -> { cfg.sendSavedImmediately = false; src.sendFeedback(Component.literal("/img <name> puts the image in the chat box")); })))
+            .then(onOff("autoconvert", (cfg, on) -> {
+                cfg.autoConvertLinks = on;
+                return on ? "Image links in messages you send become tokens" : "Links are sent as typed";
+            }))
+            .then(onOff("shortcuts", (cfg, on) -> {
+                cfg.savedNameShortcuts = on;
+                return on ? ":name: in messages you send becomes that saved image" : ":name: is sent as typed";
+            }))
+            .then(onOff("instantsend", (cfg, on) -> {
+                cfg.sendSavedImmediately = on;
+                return on ? "/img <name> sends the image straight away" : "/img <name> puts the image in the chat box";
+            }))
             .then(uploads())
             .then(site)
             .then(ClientCommands.literal("cache").then(ClientCommands.literal("clear").executes(c -> {
@@ -166,16 +166,11 @@ public final class ImgPrevCommand {
         }
         return ClientCommands.literal("uploads").then(temporary)
             .then(editing("permanent", (src, cfg) -> setUploads(src, cfg, UploadMode.PERMANENT, cfg.uploadLifetime)))
-            .then(ClientCommands.literal("auto")
-                .then(editing("on", (src, cfg) -> {
-                    cfg.autoUploadScreenshots = true;
-                    src.sendFeedback(Component.literal("Every screenshot is uploaded to " + cfg.uploadMode.site() + " ("
-                        + cfg.uploadMode.lifetimeText(cfg.uploadLifetime) + ") and its link copied. Anyone with the link can see it"));
-                }))
-                .then(editing("off", (src, cfg) -> {
-                    cfg.autoUploadScreenshots = false;
-                    src.sendFeedback(Component.literal("Screenshots are only uploaded when you click [Share] or use /img upload"));
-                })));
+            .then(onOff("auto", (cfg, on) -> {
+                cfg.autoUploadScreenshots = on;
+                return on ? "Every screenshot is uploaded to " + cfg.uploadMode.site() + " (" + cfg.uploadMode.lifetimeText(cfg.uploadLifetime)
+                    + ") and its link copied. Anyone with the link can see it" : "Screenshots are only uploaded when you click [Share] or use /img upload";
+            }));
     }
 
     private static void setUploads(FabricClientCommandSource src, ImgPrevConfig cfg, UploadMode mode, String lifetime) {
@@ -208,10 +203,13 @@ public final class ImgPrevCommand {
         });
     }
 
-    private static void setSite(FabricClientCommandSource src, ImgPrevConfig cfg, SiteCodec c, boolean on) {
-        cfg.setSiteEnabled(c.code(), on);
-        ChatImages.refreshChat();
-        src.sendFeedback(Component.literal(c.name() + " previews " + (on ? "on" : "off")));
+    /** {@code <name> on|off}: {@code set} changes the setting and returns what to say about it; the change is then saved. */
+    private static LiteralArgumentBuilder<FabricClientCommandSource> onOff(String name, BiFunction<ImgPrevConfig, Boolean, String> set) {
+        LiteralArgumentBuilder<FabricClientCommandSource> node = ClientCommands.literal(name);
+        for (boolean on : new boolean[] {true, false}) {
+            node.then(editing(on ? "on" : "off", (src, cfg) -> src.sendFeedback(Component.literal(set.apply(cfg, on)))));
+        }
+        return node;
     }
 
     private static int status(FabricClientCommandSource src) {
