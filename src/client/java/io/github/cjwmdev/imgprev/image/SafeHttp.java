@@ -1,6 +1,5 @@
 package io.github.cjwmdev.imgprev.image;
 
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
 import java.net.URI;
 import java.net.http.HttpClient;
@@ -9,6 +8,7 @@ import java.net.http.HttpResponse;
 import java.net.http.HttpTimeoutException;
 import java.nio.ByteBuffer;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
@@ -36,6 +36,8 @@ public final class SafeHttp {
     static final int MAX_REDIRECTS = 3;
     /** Bodies of redirects and errors are read up to this much, then dropped. */
     static final int DISCARD_BYTES = 64 << 10;
+    /** The most set aside for a body on its Content-Length alone; beyond this, room is made as bytes arrive. */
+    static final int FIRST_BYTES = 1 << 20;
     /** Each wait gets 30 s before the download counts as failed; image CDNs have been seen taking 20 s or more just to connect. */
     static final Duration WAIT = Duration.ofSeconds(30);
     static final Timeouts TIMEOUTS = new Timeouts(WAIT, WAIT, Duration.ofSeconds(120));
@@ -165,16 +167,19 @@ public final class SafeHttp {
         private final boolean keep;
         private final @Nullable IOException failure;
         private final CompletableFuture<byte[]> result = new CompletableFuture<>();
-        private final ByteArrayOutputStream out;
+        /** The Content-Length, or {@code max} when there isn't a usable one: where {@code buf} stops growing if it was true. */
+        private final int expected;
+        private byte[] buf;
         private volatile Flow.@Nullable Subscription subscription;
         private int total;
         volatile long lastProgress = System.nanoTime();
 
-        private CappedBody(int max, boolean keep, @Nullable IOException failure, long expected) {
+        private CappedBody(int max, boolean keep, @Nullable IOException failure, long length) {
             this.max = max;
             this.keep = keep;
             this.failure = failure;
-            this.out = new ByteArrayOutputStream(keep ? (int) Math.min(max, expected > 0 ? expected : 1 << 16) : 0);
+            this.expected = length > 0 && length <= max ? (int) length : max;
+            this.buf = new byte[keep && failure == null ? Math.min(expected, length > 0 ? FIRST_BYTES : 1 << 16) : 0];
         }
 
         static CappedBody forResponse(HttpResponse.ResponseInfo info, int maxBytes, String contentTypePrefix) {
@@ -195,20 +200,26 @@ public final class SafeHttp {
         @Override public void onNext(List<ByteBuffer> items) {
             lastProgress = System.nanoTime();
             for (ByteBuffer b : items) {
-                total += b.remaining();
-                if (total > max) {
+                int n = b.remaining();
+                if (n > max - total) {
                     if (keep) fail(tooLarge(max));
                     else discard();
                     return;
                 }
                 if (keep) {
-                    byte[] chunk = new byte[b.remaining()];
-                    b.get(chunk);
-                    out.writeBytes(chunk);
+                    if (n > buf.length - total) buf = Arrays.copyOf(buf, capacity(total + n));
+                    b.get(buf, total, n);
                 }
+                total += n;
             }
             Flow.@Nullable Subscription s = subscription;
             if (s != null) s.request(1);
+        }
+
+        /** Doubles, but stops at the declared length, so a body that keeps to it ends up in an array of exactly its size. */
+        private int capacity(int needed) {
+            int doubled = (int) Math.min(max, 2L * buf.length);
+            return Math.max(needed, needed <= expected ? Math.min(doubled, expected) : doubled);
         }
 
         @Override public void onError(Throwable t) {
@@ -216,7 +227,7 @@ public final class SafeHttp {
             else result.complete(null);   // the status is what counts, not how the rest of its page went
         }
 
-        @Override public void onComplete() { result.complete(keep ? out.toByteArray() : null); }
+        @Override public void onComplete() { result.complete(!keep ? null : total == buf.length ? buf : Arrays.copyOf(buf, total)); }
         @Override public CompletionStage<byte[]> getBody() { return result; }
 
         void fail(Throwable t) {

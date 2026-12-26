@@ -21,6 +21,7 @@ import java.net.URI;
 import java.net.http.HttpClient;
 import java.net.http.HttpTimeoutException;
 import java.time.Duration;
+import java.util.Random;
 import java.util.Set;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.Executors;
@@ -217,6 +218,23 @@ class SafeHttpTest {
         try (ServerSocket raw = rawServer("HTTP/1.1 200 OK\r\nContent-Type: image/png\r\n\r\nhello")) {
             assertArrayEquals("hello".getBytes(), fetchRaw(raw, 1000));
         }
+    }
+
+    /** Declares far more than the test heap holds, so setting it all aside would run out of memory instead of stalling. */
+    @Test void declaredLengthIsNotAllocatedBeforeItArrives() throws Exception {
+        try (ServerSocket ss = new ServerSocket(0, 0, InetAddress.getLoopbackAddress())) {
+            stallingServer(ss, "HTTP/1.1 200 OK\r\nContent-Type: image/png\r\nContent-Length: 2147483000\r\n\r\nshort", () -> {});
+            assertEquals(SafeHttp.STALLED, assertThrows(HttpTimeoutException.class, () -> fetchRaw(ss, 2147483000)).getMessage());
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void aBodyOfSeveralMegabytesArrivesIntact(boolean declared) throws Exception {
+        byte[] sent = new byte[(5 << 20) + 123];
+        new Random(1).nextBytes(sent);
+        server.createContext("/large.png", ex -> respond(ex, 200, "image/png", sent, declared ? sent.length : 0));
+        assertArrayEquals(sent, fetch("/large.png", 8 << 20));
     }
 
     @Test void malformedLengthFailsPromptly() throws Exception {
