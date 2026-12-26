@@ -59,8 +59,6 @@ import org.jspecify.annotations.Nullable;
  * previews stay quick to load for whoever hovers them.
  */
 public final class Uploader {
-    static final URI LITTERBOX = URI.create("https://litterbox.catbox.moe/resources/internals/api.php");
-    static final URI CATBOX = URI.create("https://catbox.moe/user/api.php");
     static final List<String> EXTENSIONS = List.of("png", "jpg", "jpeg", "gif", "webp");
     /** PNG and JPEG files bigger than this are shrunk; GIF and WebP ones are refused, since shrinking would stop them moving. */
     static final int SHRINK_OVER = 8 << 20;
@@ -131,7 +129,7 @@ public final class Uploader {
 
     /** Completes with the uploaded file's link and token; fails with an exception {@link #describe} turns into a message. */
     public static CompletableFuture<Uploaded> upload(Path file, UploadMode mode, String lifetime) {
-        URI endpoint = Optional.ofNullable(testServer).orElse(mode == UploadMode.TEMPORARY ? LITTERBOX : CATBOX);
+        URI endpoint = Optional.ofNullable(testServer).orElse(mode.endpoint);
         return CompletableFuture.supplyAsync(() -> {
             try {
                 if (Files.size(file) > MAX_FILE) throw new MediaException("That file is too big to upload (over " + (MAX_FILE >> 20) + " MB)");
@@ -308,10 +306,9 @@ public final class Uploader {
 
     /** The token for the site's answer, if it's a link to the file on the host this mode uploads to. */
     static String token(UploadMode mode, String reply) throws MediaException {
-        String host = mode == UploadMode.TEMPORARY ? "litter.catbox.moe" : "files.catbox.moe";
         URI u;
         try { u = new URI(reply); } catch (URISyntaxException e) { u = null; }
-        if (u == null || !"https".equals(u.getScheme()) || !host.equals(u.getHost())) {
+        if (u == null || !"https".equals(u.getScheme()) || !mode.linkHost.equals(u.getHost())) {
             throw new MediaException(mode.site() + " didn't send back a link" + (reply.isEmpty() ? "" : ": " + shorten(reply)));
         }
         return TokenCodec.encode(reply).orElseThrow(() -> new MediaException(mode.site() + " sent back a link ImgPrev can't use: " + shorten(reply)));
