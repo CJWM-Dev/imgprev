@@ -61,7 +61,7 @@ public final class ImageTooltip {
         switch (e.state()) {
             case LOADING -> text(g, font, loading(e.attempt() > 1, cache.isSlow(e), media.codec().siteName()), mx, my);
             case FAILED -> failed(g, font, e.error(), cache.secondsUntilRetry(e), mx, my);
-            case READY -> g.setTooltipForNextFrame(font, List.of(), Optional.of(new Preview(e.texture())), mx, my);
+            case READY -> g.setTooltipForNextFrame(font, List.of(), Optional.of(new Preview(e.texture(), e.srcW(), e.srcH())), mx, my);
         }
     }
 
@@ -90,8 +90,17 @@ public final class ImageTooltip {
         return new int[] {Math.clamp(win.getGuiScaledWidth() / 2, 1, max), Math.clamp(win.getGuiScaledHeight() * 3 / 5, 1, max)};
     }
 
+    /**
+     * How big to draw a {@code srcW×srcH} image in a {@link #box}. Worked out from the image's own size, because the texture
+     * may have been loaded for somewhere else (a row of chat, the full-screen viewer) and be smaller or bigger than this.
+     */
+    static int[] size(int srcW, int srcH, double scale, int[] box) {
+        int w = Math.max(1, (int) Math.round(srcW * scale)), h = Math.max(1, (int) Math.round(srcH * scale));
+        return FrameDecoder.fit(w, h, box[0], box[1]);
+    }
+
     /** Tooltip data and its renderer in one; {@link #register} maps it for vanilla. */
-    public record Preview(AnimatedTexture texture) implements TooltipComponent, ClientTooltipComponent {
+    public record Preview(AnimatedTexture texture, int srcW, int srcH) implements TooltipComponent, ClientTooltipComponent {
         @Override public int getWidth(Font font) { return size()[0]; }
         @Override public int getHeight(Font font) { return size()[1] + 2; }   // vanilla takes 2 off single-line tooltips
 
@@ -100,12 +109,6 @@ public final class ImageTooltip {
             texture.draw(g, x, y, size[0], size[1], Util.getMillis());
         }
 
-        /** The size it was loaded for, times the scale setting, shrunk if the window or settings have made the box smaller. */
-        private int[] size() {
-            int[] box = box();
-            double scale = ImgPrevClient.CONFIG.previewScale();
-            int w = Math.max(1, (int) Math.round(texture.displayW() * scale)), h = Math.max(1, (int) Math.round(texture.displayH() * scale));
-            return FrameDecoder.fit(w, h, box[0], box[1]);
-        }
+        private int[] size() { return ImageTooltip.size(srcW, srcH, ImgPrevClient.CONFIG.previewScale(), box()); }
     }
 }
