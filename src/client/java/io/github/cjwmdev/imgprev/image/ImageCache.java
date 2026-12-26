@@ -37,6 +37,8 @@ public final class ImageCache {
     public static final long SLOW_MS = 5_000;
     /** Loads (download + decode) running at once. More hovers wait for a slot, so sweeping the cursor over chat can't queue them all. */
     static final int MAX_LOADING = 4;
+    /** An image asked for this recently is probably still on screen. */
+    static final long ON_SCREEN_MS = 1_000;
     /** Entries kept without a texture (failed links) before the oldest are forgotten. */
     static final int MAX_EMPTY = 256;
     /** A preview is loaded again at the bigger size once its pixel box has grown this much (GUI scale, window size). */
@@ -51,6 +53,9 @@ public final class ImageCache {
         private long failedAt;
         /** When its load started; -1 for {@link #WAITING}, which hasn't. */
         private long startedAt = -1;
+        /** When it was last wanted, and whether ever by a hover or the viewer rather than just images in chat. */
+        private long askedAt;
+        private boolean hovered;
         /** Source size, and the box it was loaded to fit. */
         private int srcW, srcH;
         private @Nullable Box box;
@@ -59,6 +64,8 @@ public final class ImageCache {
         private long upgradeAfter = Long.MIN_VALUE;
         /** Whether a failure is worth trying again; and which try this is, from 1. */
         private boolean retryable;
+        /** Failed only because the images on screen had used up the memory budget. */
+        private boolean noRoom;
         private int attempt = 1;
 
         public State state() { return state; }
@@ -119,7 +126,9 @@ public final class ImageCache {
 
     /**
      * {@code upgrade} false: a loaded image is used at whatever size it has, never re-decoded for this box. Images in
-     * chat ask this way, so they and the hover preview (a different box) don't keep replacing each other's texture.
+     * chat ask this way, so they and the hover preview (a different box) don't keep replacing each other's texture. Nor
+     * do they take memory from other images on screen: chat asks for all of its images every frame, so if they didn't
+     * all fit, each one loaded would push out another, to be downloaded again next frame. Those that don't fit fail.
      */
     public Entry getOrStart(ResolvedMedia m, int boxW, int boxH, int guiScale, boolean upgrade) {
         String key = m.key();
@@ -127,11 +136,13 @@ public final class ImageCache {
         Entry e = entries.get(key);
         if (e != null) {
             entries.putLast(key, e);   // now the most recently hovered
-            boolean retry = secondsUntilRetry(e) == 0;
+            e.askedAt = clock.getAsLong();
+            e.hovered |= upgrade;
+            boolean retry = secondsUntilRetry(e) == 0 || upgrade && e.noRoom;
             if (!retry) {
-                if (upgrade && loading < MAX_LOADING && wantsUpgrade(e, box) && clock.getAsLong() >= e.upgradeAfter) {
+                if (upgrade && loading < MAX_LOADING && wantsUpgrade(e, box) && e.askedAt >= e.upgradeAfter) {
                     e.upgrading = true;
-                    start(m, new Entry(), e, box);
+                    start(m, new Entry(), e, box, true);
                 }
                 return e;
             }
@@ -142,7 +153,7 @@ public final class ImageCache {
         Entry fresh = new Entry();
         if (e != null) fresh.attempt = e.attempt + 1;
         entries.put(key, fresh);
-        start(m, fresh, null, box);
+        start(m, fresh, null, box, upgrade);
         trimEmpty();
         return fresh;
     }
@@ -179,16 +190,17 @@ public final class ImageCache {
         return e.state == State.LOADING && e.startedAt >= 0 && clock.getAsLong() - e.startedAt > SLOW_MS;
     }
 
-    private void start(ResolvedMedia m, Entry target, @Nullable Entry replacing, Box box) {
+    private void start(ResolvedMedia m, Entry target, @Nullable Entry replacing, Box box, boolean hovered) {
         loading++;
         target.box = box;
-        target.startedAt = clock.getAsLong();
+        target.hovered = hovered;
+        target.startedAt = target.askedAt = clock.getAsLong();
         CompletableFuture<Decoded> f;
         try { f = loader.load(m, box.pxW(), box.pxH()); } catch (RuntimeException ex) { f = CompletableFuture.failedFuture(ex); }
-        f.whenComplete((d, err) -> renderThread.execute(() -> finish(m, target, replacing, box, d, err)));
+        f.whenComplete((d, err) -> renderThread.execute(() -> finish(m, target, replacing, d, err)));
     }
 
-    private void finish(ResolvedMedia m, Entry target, @Nullable Entry replacing, Box box, @Nullable Decoded d, @Nullable Throwable err) {
+    private void finish(ResolvedMedia m, Entry target, @Nullable Entry replacing, @Nullable Decoded d, @Nullable Throwable err) {
         loading--;
         Entry current = entries.get(m.key());
         if (current != (replacing != null ? replacing : target)) {   // cleared or replaced while loading
@@ -202,20 +214,18 @@ public final class ImageCache {
                 replacing.upgradeAfter = failure.retry() ? clock.getAsLong() + RETRY_MS : Long.MAX_VALUE;
                 return;
             }
-            target.state = State.FAILED;
-            target.error = failure.message();
-            target.retryable = failure.retry();
-            target.failedAt = clock.getAsLong();
+            fail(target, failure);
             ImgPrevClient.LOG.debug("Preview {} failed: {}", m.key(), String.valueOf(err));
             return;
         }
-        int[] display = FrameDecoder.fit(d.srcW(), d.srcH(), box.w(), box.h());   // GUI units; the texture has up to scale× the pixels
+        int[] display = FrameDecoder.fit(d.srcW(), d.srcH(), target.box.w(), target.box.h());   // GUI units; the texture has up to scale× the pixels
         target.texture = new AnimatedTexture(m.key(), d.w(), d.h(), d.delaysMs(), d.images(), display[0], display[1]);
         target.state = State.READY;
         target.srcW = d.srcW();
         target.srcH = d.srcH();
         usedBytes += target.texture.bytes();
         if (replacing != null) {
+            target.askedAt = replacing.askedAt;
             entries.replace(m.key(), target);
             AnimatedTexture old = replacing.texture;
             if (old != null) {
@@ -226,17 +236,34 @@ public final class ImageCache {
         evictOverBudget(target);
     }
 
-    /** Releases least-recently-hovered textures until under budget; never the one just loaded. */
+    private void fail(Entry e, Failure why) {
+        e.state = State.FAILED;
+        e.error = why.message();
+        e.retryable = why.retry();
+        e.failedAt = clock.getAsLong();
+    }
+
+    /**
+     * Releases least-recently-hovered textures until under budget. The one just loaded stays if it was hovered or is the
+     * only one; if it's just for chat, it makes way for the images already on screen (see {@link #getOrStart}).
+     */
     private void evictOverBudget(Entry keep) {
-        long limit = budget.getAsLong();
+        long limit = budget.getAsLong(), now = clock.getAsLong();
         Iterator<Entry> it = entries.values().iterator();
         while (usedBytes > limit && it.hasNext()) {
             Entry old = it.next();
-            if (old == keep || old.texture == null) continue;
+            if (old == keep || old.texture == null || !keep.hovered && now - old.askedAt < ON_SCREEN_MS) continue;
             old.texture.release();
             usedBytes -= old.texture.bytes();
             it.remove();
         }
+        AnimatedTexture added = keep.texture;
+        if (keep.hovered || added == null || usedBytes <= limit || usedBytes == added.bytes()) return;
+        added.release();
+        usedBytes -= added.bytes();
+        keep.texture = null;
+        keep.noRoom = true;
+        fail(keep, Failure.retry("Image memory is full"));
     }
 
     /** Forgets the oldest failed entries once there are more than {@link #MAX_EMPTY}. */

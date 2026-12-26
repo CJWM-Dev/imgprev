@@ -66,6 +66,65 @@ class ImageCacheTest {
         assertEquals(ImageCache.State.READY, cache.peek(gif(4).key()).state(), "but not the image just loaded");
     }
 
+    /** One frame of images in chat: asks for each, finishes the loads that started, then moves on 20 ms. */
+    void chatFrame(int... images) {
+        for (int i : images) cache.getOrStart(gif(i), 256, 45, 1, false);
+        for (Load l : List.copyOf(loads)) l.future().complete(decoded(100, 100, 100, 100));   // does nothing to finished ones
+        now.addAndGet(20);
+    }
+
+    @Test void imagesInChatThatDontAllFitDontKeepReplacingEachOther() {
+        budget.set(2 * 4 * 100 * 100);   // room for two of the three
+        for (int frame = 0; frame < 100; frame++) chatFrame(1, 2, 3);
+        assertEquals(3, loads.size(), "each downloaded once");
+        assertEquals(2 * 4 * 100 * 100, cache.usedBytes(), "and still within the budget");
+        assertEquals("Image memory is full", cache.peek(gif(3).key()).error());
+
+        for (int frame = 0; frame < 100; frame++) chatFrame(3);   // the others scrolled away
+        assertEquals(ImageCache.State.FAILED, cache.peek(gif(3).key()).state());
+        now.addAndGet(ImageCache.RETRY_MS);
+        chatFrame(3);
+        assertEquals(ImageCache.State.READY, cache.peek(gif(3).key()).state(), "there's room now");
+        assertEquals(2 * 4 * 100 * 100, cache.usedBytes());
+    }
+
+    @Test void hoveringAnImageThatDidntFitInChatLoadsItAtOnce() {
+        budget.set(2 * 4 * 100 * 100);
+        for (int frame = 0; frame < 3; frame++) chatFrame(1, 2, 3);
+        hover(3);
+        finishLoad(3, 100);
+        assertEquals(ImageCache.State.READY, hover(3).state());
+        for (int frame = 0; frame < 100; frame++) {
+            chatFrame(1, 2, 3);
+            hover(3);
+        }
+        assertEquals(5, loads.size(), "the image it replaced was tried once more, then left out");
+        assertEquals(ImageCache.State.READY, hover(3).state());
+        assertEquals(2 * 4 * 100 * 100, cache.usedBytes());
+    }
+
+    @Test void anImageJustReloadedBiggerStillCountsAsOnScreen() {
+        cache.getOrStart(gif(1), 256, 256, 1, false);
+        loads.get(0).future().complete(decoded(256, 256, 1000, 1000));
+        cache.getOrStart(gif(1), 256, 256, 2);
+        cache.getOrStart(gif(2), 256, 45, 1, false);
+        now.addAndGet(5_000);   // both take a while
+        cache.getOrStart(gif(1), 256, 256, 2);
+        cache.getOrStart(gif(2), 256, 45, 1, false);
+        budget.set(4 * 512 * 512);
+        loads.get(1).future().complete(decoded(512, 512, 1000, 1000));
+        finishLoad(2, 100);
+        assertEquals(512, cache.peek(gif(1).key()).texture().textureW());
+        assertEquals("Image memory is full", cache.peek(gif(2).key()).error());
+    }
+
+    @Test void anImageInChatBiggerThanTheBudgetStillShowsOnItsOwn() {
+        budget.set(1);
+        for (int frame = 0; frame < 10; frame++) chatFrame(1);
+        assertEquals(ImageCache.State.READY, cache.peek(gif(1).key()).state());
+        assertEquals(1, loads.size());
+    }
+
     @Test void peekingDoesNotCountAsAHover() {
         budget.set(2 * 4 * 100 * 100);
         hover(1); finishLoad(0, 100);
