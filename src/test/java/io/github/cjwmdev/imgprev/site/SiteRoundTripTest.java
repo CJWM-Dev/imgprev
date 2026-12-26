@@ -50,6 +50,7 @@ class SiteRoundTripTest {
         https://media.discordapp.net/stickers/781291131828699156.png?size=160 | https://media.discordapp.net/stickers/781291131828699156.png?size=320
         https://cdn.discordapp.com/stickers/781291131828699156.png | https://media.discordapp.net/stickers/781291131828699156.png?size=320
         https://media.discordapp.net/stickers/781291131828699156.webp?size=160&quality=lossless | https://media.discordapp.net/stickers/781291131828699156.png?size=320
+        https://media.discordapp.net/stickers/781291131828699156.webp?size=160&animated=true | https://media.discordapp.net/stickers/781291131828699156.png?size=320
         https://media.discordapp.net/stickers/1234567890123456789.gif | https://media.discordapp.net/stickers/1234567890123456789.gif?size=320
         https://cdn.discordapp.com/stickers/1234567890123456789.GIF?size=160 | https://media.discordapp.net/stickers/1234567890123456789.gif?size=320
         # Gyazo (32-hex id is left-padded on decode)

@@ -4,14 +4,11 @@ import io.github.cjwmdev.imgprev.token.Base62;
 import io.github.cjwmdev.imgprev.token.Mixed;
 import java.math.BigInteger;
 import java.net.URI;
-import java.net.URLDecoder;
 import java.nio.charset.StandardCharsets;
-import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Optional;
 import java.util.OptionalLong;
-import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -19,13 +16,11 @@ import java.util.regex.Pattern;
  * Signed attachment links: {@code ex}/{@code is} (8 hex) and {@code hm} (64 hex) are required, else Discord 404s.
  * Links expire (~24 h). Payload: {@code ch-att-ex-is-hm-name}, each field Base62.
  */
-final class DiscordAttachmentCodec extends BaseCodec {
-    static final Pattern PATH = Pattern.compile("^/attachments/(\\d{15,21})/(\\d{15,21})/([A-Za-z0-9._-]{1,100})$");
+final class DiscordAttachmentCodec extends DiscordCodec {
+    static final Pattern PATH = Pattern.compile("^/attachments/(" + SNOWFLAKE + ")/(" + SNOWFLAKE + ")/([A-Za-z0-9._-]{1,100})$");
     static final Pattern NAME = Pattern.compile("[A-Za-z0-9_-][A-Za-z0-9._-]{0,99}");
-    static final Pattern SNOWFLAKE = Pattern.compile("\\d{15,21}");
     static final Pattern HEX = Pattern.compile("[0-9a-f]+");
     static final Pattern P = Pattern.compile("([0-9A-Za-z]+-){5}[0-9A-Za-z]+");
-    private static final Set<String> HOSTS = Set.of("cdn.discordapp.com", "media.discordapp.net");
     /** Pasted images are named image.png (unknown.png before 2023). */
     static final List<String> DEFAULT_NAMES = List.of("image.png", "unknown.png");
     static final List<String> EXTS = List.of("png", "jpg", "gif", "PNG", "jpeg", "webp", "JPG", "mp4");
@@ -36,15 +31,14 @@ final class DiscordAttachmentCodec extends BaseCodec {
     static final long IS_EPOCH = 1_600_000_000L;
     static final String EXPIRED = "Discord link expired";
 
-    DiscordAttachmentCodec() { super('d', "discord", "Discord attachments", Label.DISCORD, HOSTS, HOSTS); }
+    DiscordAttachmentCodec() { super('d', "discord", "Discord attachments", Label.DISCORD, HOSTS); }
 
-    @Override public String siteName() { return "Discord"; }
     @Override public Pattern payloadPattern() { return P; }
 
     @Override public Optional<String> payloadFrom(URI u) {
         Matcher m = PATH.matcher(u.getPath());
         if (!m.matches() || !safeName(m.group(3))) return Optional.empty();
-        Map<String, String> q = query(u.getRawQuery());
+        Map<String, String> q = query(u);
         String ex = q.get("ex"), is = q.get("is"), hm = q.get("hm");
         if (!hex(ex, 8) || !hex(is, 8) || !hex(hm, 64)) return Optional.empty();
         return Optional.of(String.join("-", b62(m.group(1), 10), b62(m.group(2), 10),
@@ -54,9 +48,7 @@ final class DiscordAttachmentCodec extends BaseCodec {
     /** Always rebuilt on cdn.discordapp.com, whichever host the sender copied from. */
     @Override public URI mediaUri(String p) {
         String[] f = p.split("-");
-        String ch = dec(f[0], 10, 0), att = dec(f[1], 10, 0), ex = dec(f[2], 16, 8), is = dec(f[3], 16, 8), hm = dec(f[4], 16, 64);
-        if (!SNOWFLAKE.matcher(ch).matches() || !SNOWFLAKE.matcher(att).matches() || !hex(ex, 8) || !hex(is, 8) || !hex(hm, 64))
-            throw new IllegalArgumentException("payload");
+        String ch = snowflake(f[0]), att = snowflake(f[1]), ex = hexFrom(f[2], 8), is = hexFrom(f[3], 8), hm = hexFrom(f[4], 64);
         String name = nameDec(f[5]).filter(DiscordAttachmentCodec::safeName).orElseThrow(() -> new IllegalArgumentException("name"));
         return URI.create("https://cdn.discordapp.com/attachments/" + ch + "/" + att + "/" + name + "?ex=" + ex + "&is=" + is + "&hm=" + hm + "&");
     }
@@ -108,7 +100,12 @@ final class DiscordAttachmentCodec extends BaseCodec {
     }
 
     static String b62(String digits, int radix) { return Base62.encode(new BigInteger(digits, radix)); }
-    static String dec(String b62, int radix, int pad) { String s = Base62.decode(b62).toString(radix); return pad > 0 ? Base62.leftPad(s, pad) : s; }
+    /** The {@code len} hex digits in a payload field; throws for a number with more. */
+    static String hexFrom(String b62, int len) {
+        String s = Base62.leftPad(Base62.decode(b62).toString(16), len);
+        if (s.length() != len) throw new IllegalArgumentException("payload");
+        return s;
+    }
     static boolean safeName(String n) { return NAME.matcher(n).matches() && !n.contains(".."); }
 
     /** A leading 0x01 byte keeps leading NULs/digits from vanishing in the number. */
@@ -123,16 +120,4 @@ final class DiscordAttachmentCodec extends BaseCodec {
     }
 
     static boolean hex(String s, int len) { return s != null && s.length() == len && HEX.matcher(s).matches(); }
-
-    static Map<String, String> query(String raw) {
-        Map<String, String> out = new HashMap<>();
-        if (raw == null) return out;
-        for (String part : raw.split("&")) {
-            int eq = part.indexOf('=');
-            if (eq <= 0) continue;
-            try { out.putIfAbsent(URLDecoder.decode(part.substring(0, eq), StandardCharsets.UTF_8), URLDecoder.decode(part.substring(eq + 1), StandardCharsets.UTF_8)); }
-            catch (IllegalArgumentException ignored) { /* malformed %-escape: skip the pair */ }
-        }
-        return out;
-    }
 }
