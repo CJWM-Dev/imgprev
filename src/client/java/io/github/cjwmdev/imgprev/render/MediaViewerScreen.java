@@ -43,6 +43,7 @@ public final class MediaViewerScreen extends Screen {
     private final Screen parent;
     private final String token;
     private final ResolvedMedia media;
+    private final OptionalLong expiresAt;
     private final int chatScroll;
     private final ReadingPlace chatPlace;
     private final Viewport view = new Viewport();
@@ -59,6 +60,7 @@ public final class MediaViewerScreen extends Screen {
         this.parent = parent;
         this.token = token;
         this.media = media;
+        this.expiresAt = ImageTooltip.expiresAt(media);
         ChatScrollAccess scrolled = (ChatScrollAccess) Minecraft.getInstance().gui.hud.getChat();
         this.chatScroll = scrolled.imgprev$scrollPos();
         this.chatPlace = ReadingPlace.at(scrolled.imgprev$lines(), chatScroll);
@@ -113,8 +115,7 @@ public final class MediaViewerScreen extends Screen {
         int areaH = height - BAR - MARGIN * 2, gs = minecraft.getWindow().getGuiScale();
         String info = media.codec().siteName();
 
-        OptionalLong exp = media.codec().expiresAtEpochSec(media.payload());
-        ImageCache.Entry e = exp.isPresent() && exp.getAsLong() < System.currentTimeMillis() / 1000 ? null
+        ImageCache.Entry e = ImageTooltip.tooLate(media, expiresAt) ? null
             : ImgPrevClient.CACHE.getOrStart(media, width * 2, height * 2, gs, true);
         AnimatedTexture tex = e == null ? null : e.texture();
         if (e == null) {

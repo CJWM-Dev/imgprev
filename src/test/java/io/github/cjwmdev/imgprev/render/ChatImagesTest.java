@@ -66,6 +66,16 @@ class ChatImagesTest {
         assertTrue(ChatImages.rowsFor(received(IMG), cfg, NOW).isEmpty(), "previews off turns these off too");
     }
 
+    @Test void noRowsForALinkThatHasExpired() {
+        long expires = 0x66b847f9L;
+        String link = TokenCodec.encode("https://cdn.discordapp.com/attachments/1100000000000000001/1300000000000000002/cat.png"
+            + "?ex=66b847f9&is=66b6f679&hm=" + "ab".repeat(32) + "&").orElseThrow();
+        List<ChatImages.Row> rows = ChatImages.rowsFor(received(link), on(), expires);
+        assertEquals(5, rows.size(), "until then it has them");
+        assertEquals(expires, rows.getFirst().expiresAt().orElseThrow(), "kept, for when it passes while in chat");
+        assertTrue(ChatImages.rowsFor(received(link), on(), expires + 1).isEmpty());
+    }
+
     @Test void rowsDrawNoText() {
         ChatImages.Row row = ChatImages.rowsFor(received(GIF), on(), NOW).getFirst();
         StringBuilder sb = new StringBuilder();

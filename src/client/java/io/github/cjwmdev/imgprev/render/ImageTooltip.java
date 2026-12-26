@@ -44,14 +44,13 @@ public final class ImageTooltip {
         Hovered h = last;
         if (h == null || !h.token().equals(token)) {
             Optional<ResolvedMedia> media = TokenCodec.decode(token);
-            last = h = new Hovered(token, media, media.map(m -> m.codec().expiresAtEpochSec(m.payload())).orElse(OptionalLong.empty()));
+            last = h = new Hovered(token, media, media.map(ImageTooltip::expiresAt).orElse(OptionalLong.empty()));
         }
         return h;
     }
 
     public static void show(GuiGraphicsExtractor g, Font font, String token, ResolvedMedia media, int mx, int my) {
-        OptionalLong exp = hovered(token).expiresAt();
-        if (exp.isPresent() && exp.getAsLong() < System.currentTimeMillis() / 1000) {
+        if (tooLate(media, hovered(token).expiresAt())) {
             failed(g, font, media.codec().expiredMessage(), -1, mx, my);
             return;
         }
@@ -63,6 +62,18 @@ public final class ImageTooltip {
             case FAILED -> failed(g, font, e.error(), cache.secondsUntilRetry(e), mx, my);
             case READY -> g.setTooltipForNextFrame(font, List.of(), Optional.of(new Preview(e.texture(), e.srcW(), e.srcH())), mx, my);
         }
+    }
+
+    /** When the link stops working, if its token says; parsed from the payload, so ask once and keep it rather than every frame. */
+    static OptionalLong expiresAt(ResolvedMedia m) { return m.codec().expiresAtEpochSec(m.payload()); }
+
+    static boolean expired(OptionalLong expiresAt, long nowEpochSec) { return expiresAt.isPresent() && expiresAt.getAsLong() < nowEpochSec; }
+
+    /** Whether to say the link has expired instead of loading it. An image that loaded while it worked can still be shown. */
+    static boolean tooLate(ResolvedMedia m, OptionalLong expiresAt) {
+        if (!expired(expiresAt, System.currentTimeMillis() / 1000)) return false;
+        ImageCache.Entry e = ImgPrevClient.CACHE.peek(m.key());
+        return e == null || e.state() != ImageCache.State.READY;
     }
 
     /** "Loading image…", or after a failure "Trying again…"; past five seconds, which site is being slow. */

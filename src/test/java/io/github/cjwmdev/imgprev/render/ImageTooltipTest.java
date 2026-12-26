@@ -1,7 +1,10 @@
 package io.github.cjwmdev.imgprev.render;
 
 import static org.junit.jupiter.api.Assertions.assertArrayEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertTrue;
 
+import java.util.OptionalLong;
 import org.junit.jupiter.api.Test;
 
 class ImageTooltipTest {
@@ -15,6 +18,12 @@ class ImageTooltipTest {
         assertArrayEquals(new int[] {256, 128}, ImageTooltip.size(1000, 500, 1, box(1)));
         assertArrayEquals(new int[] {128, 64}, ImageTooltip.size(1000, 500, 0.5, box(0.5)), "half the size at 50%, not a quarter");
         assertArrayEquals(new int[] {512, 256}, ImageTooltip.size(1000, 500, 2, box(2)));
+    }
+
+    @Test void linksWorkUntilTheyExpire() {
+        assertFalse(ImageTooltip.expired(OptionalLong.of(1000), 1000));
+        assertTrue(ImageTooltip.expired(OptionalLong.of(1000), 1001));
+        assertFalse(ImageTooltip.expired(OptionalLong.empty(), Long.MAX_VALUE), "most never do");
     }
 
     @Test void smallImagesScaleToo() {

@@ -43,7 +43,7 @@ public final class ChatImages {
     static final int MAX_PER_MESSAGE = 4;
 
     /** One blank chat line reserved for an image: {@code index} of {@code rows}, top first. Draws no text itself. */
-    public record Row(String token, ResolvedMedia media, int index, int rows) implements FormattedCharSequence {
+    public record Row(String token, ResolvedMedia media, OptionalLong expiresAt, int index, int rows) implements FormattedCharSequence {
         @Override public boolean accept(FormattedCharSink output) { return true; }
     }
 
@@ -54,8 +54,10 @@ public final class ChatImages {
         int images = 0;
         for (String token : tokens(content)) {
             Optional<ResolvedMedia> media = TokenCodec.decode(token).filter(cfg::allows);
-            if (media.isEmpty() || expired(media.get(), nowEpochSec)) continue;
-            for (int i = 0; i < cfg.chatImageLines; i++) rows.add(new Row(token, media.get(), i, cfg.chatImageLines));
+            if (media.isEmpty()) continue;
+            OptionalLong expiresAt = ImageTooltip.expiresAt(media.get());
+            if (ImageTooltip.expired(expiresAt, nowEpochSec)) continue;
+            for (int i = 0; i < cfg.chatImageLines; i++) rows.add(new Row(token, media.get(), expiresAt, i, cfg.chatImageLines));
             if (++images == MAX_PER_MESSAGE) break;
         }
         return rows;
@@ -72,11 +74,6 @@ public final class ChatImages {
             return Optional.empty();
         }, Style.EMPTY);
         return out;
-    }
-
-    private static boolean expired(ResolvedMedia m, long nowEpochSec) {
-        OptionalLong exp = m.codec().expiresAtEpochSec(m.payload());
-        return exp.isPresent() && exp.getAsLong() < nowEpochSec;
     }
 
     /**
@@ -105,6 +102,7 @@ public final class ChatImages {
         int slotW = Math.max(1, Mth.floor(ChatComponent.getWidth(mc.options.chatWidth().get()) / mc.options.chatScale().get()));
         int slotH = row.rows() * rowH;
 
+        if (ImageTooltip.tooLate(row.media(), row.expiresAt())) return row.index() == 0 ? red(row.media().codec().expiredMessage()) : FormattedCharSequence.EMPTY;
         int guiScale = mc.getWindow().getGuiScale();
         ImageCache.Entry e = ImgPrevClient.CACHE.getOrStart(row.media(), slotW, slotH, guiScale, false);
         AnimatedTexture tex = e.texture();
@@ -131,10 +129,12 @@ public final class ChatImages {
     static boolean tooSmall(int textureW, int srcW, int drawnW) { return Math.min(srcW, drawnW) >= textureW * 1.25; }
 
     private static FormattedCharSequence status(ImageCache.Entry e, ResolvedMedia m) {
-        Component text = e.state() == ImageCache.State.FAILED ? Component.literal(e.error()).withStyle(ChatFormatting.RED)
-            : Component.literal(ImageTooltip.loading(e.attempt() > 1, ImgPrevClient.CACHE.isSlow(e), m.codec().siteName())).withStyle(ChatFormatting.GRAY);
-        return text.getVisualOrderText();
+        if (e.state() == ImageCache.State.FAILED) return red(e.error());
+        return Component.literal(ImageTooltip.loading(e.attempt() > 1, ImgPrevClient.CACHE.isSlow(e), m.codec().siteName()))
+            .withStyle(ChatFormatting.GRAY).getVisualOrderText();
     }
+
+    private static FormattedCharSequence red(String text) { return Component.literal(text).withStyle(ChatFormatting.RED).getVisualOrderText(); }
 
     /** Lays chat out again so a changed setting applies to messages already there, not just new ones. */
     public static void refreshChat() {
