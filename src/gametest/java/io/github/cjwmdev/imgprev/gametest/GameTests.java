@@ -31,7 +31,7 @@ final class GameTests {
     static final String GIF = TokenCodec.encode("https://media.giphy.com/media/XJtM2nNFCzT3etvzOB/giphy.gif").orElseThrow();
     static final String IMG = TokenCodec.encode("https://i.imgur.com/AbC12xY.png").orElseThrow();
 
-    /** Ticks (30 s) to wait for anything a live site has to answer; connecting alone has taken 20 s (docs/VERIFIED.md). */
+    /** Ticks (30 s) to wait for anything a live site has to answer; connecting alone has taken 20 s. */
     static final int LIVE_TIMEOUT = 600;
 
     /** False with {@code ./gradlew runClientGameTest -Poffline}: skip the checks that download from the live sites. */

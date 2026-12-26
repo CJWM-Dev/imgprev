@@ -17,7 +17,7 @@ import org.spongepowered.asm.mixin.injection.At;
 import org.spongepowered.asm.mixin.injection.Inject;
 import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
-/** Where a hovered ShowText would become a text tooltip; token hovers become image previews instead (docs/VERIFIED.md §2). */
+/** Where a hovered ShowText would become a text tooltip; token hovers become image previews instead. */
 @Mixin(GuiGraphicsExtractor.class)
 abstract class HoverTooltipMixin {
     @Inject(method = "componentHoverEffect(Lnet/minecraft/client/gui/Font;Lnet/minecraft/network/chat/Style;II)V", at = @At("HEAD"), cancellable = true)

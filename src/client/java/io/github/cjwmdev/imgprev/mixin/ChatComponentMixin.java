@@ -19,7 +19,7 @@ import org.spongepowered.asm.mixin.injection.callback.CallbackInfo;
 
 /**
  * Receive side. The private addMessage is where player chat, server system messages (much of Hypixel's chat)
- * and client messages all meet (docs/VERIFIED.md §1).
+ * and client messages all meet.
  */
 @Mixin(ChatComponent.class)
 abstract class ChatComponentMixin {

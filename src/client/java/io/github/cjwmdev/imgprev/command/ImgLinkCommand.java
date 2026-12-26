@@ -85,7 +85,7 @@ public final class ImgLinkCommand {
     static void offerInChat(FabricClientCommandSource src, String token) {
         Minecraft mc = src.getClient();
         // Typed commands run inside the ChatScreen's key handler, which closes the screen afterwards.
-        // schedule() always queues; execute() would run at once unless the key arrived inside a task (docs/VERIFIED.md §5).
+        // schedule() always queues; execute() would run at once unless the key arrived inside a task.
         mc.schedule(() -> { if (!putInChat(mc, token)) copy(src, token); });
     }
 

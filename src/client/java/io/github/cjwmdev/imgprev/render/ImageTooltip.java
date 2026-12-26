@@ -23,7 +23,7 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * Hover previews go through vanilla's deferred tooltip (positioning, screen clamping, background, top stratum);
- * the image itself is a custom tooltip component (docs/VERIFIED.md §2).
+ * the image itself is a custom tooltip component.
  */
 public final class ImageTooltip {
     private ImageTooltip() {}

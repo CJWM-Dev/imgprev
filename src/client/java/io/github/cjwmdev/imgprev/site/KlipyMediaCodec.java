@@ -16,7 +16,7 @@ import java.util.regex.Pattern;
  * byte for byte, so everything is rebuilt on static.klipy.com.
  * <p>
  * klipy.com/gifs page links can't become tokens: the pages sit behind a Cloudflare bot check and the only other
- * route is Klipy's API, which needs a key (docs/VERIFIED.md).
+ * route is Klipy's API, which needs a key.
  */
 final class KlipyMediaCodec extends BaseCodec {
     static final Pattern PATH = Pattern.compile("^/ii/([0-9a-f]{32})/([0-9a-f]{2})/([0-9a-f]{2})/([A-Za-z0-9]{4,32})\\.(?i:(gif|webp|png|jpe?g))$");

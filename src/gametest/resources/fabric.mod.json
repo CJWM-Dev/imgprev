@@ -17,8 +17,7 @@
       "io.github.cjwmdev.imgprev.gametest.ChatScrollClientGameTest",
       "io.github.cjwmdev.imgprev.gametest.ViewerClientGameTest",
       "io.github.cjwmdev.imgprev.gametest.SavedImagesClientGameTest",
-      "io.github.cjwmdev.imgprev.gametest.UploadClientGameTest",
-      "io.github.cjwmdev.imgprev.gametest.ShowcaseClientGameTest"
+      "io.github.cjwmdev.imgprev.gametest.UploadClientGameTest"
     ]
   },
   "depends": { "imgprev": "*" }
