@@ -140,7 +140,7 @@ public final class MediaViewerScreen extends Screen {
         } else if (e.state() == ImageCache.State.FAILED) {
             long retry = ImgPrevClient.CACHE.secondsUntilRetry(e);
             g.centeredText(font, e.error(), width / 2, MARGIN + areaH / 2 - 8, 0xFFFF5555);
-            if (retry >= 0) g.centeredText(font, retry > 0 ? "Trying again in " + retry + " s" : "Trying again shortly", width / 2, MARGIN + areaH / 2 + 4, 0xFFAAAAAA);
+            if (retry >= 0) g.centeredText(font, ImageTooltip.retry(retry), width / 2, MARGIN + areaH / 2 + 4, 0xFFAAAAAA);
         } else {
             g.centeredText(font, ImageTooltip.loading(e.attempt() > 1, ImgPrevClient.CACHE.isSlow(e), media.codec().siteName()),
                 width / 2, MARGIN + areaH / 2 - 4, 0xFFAAAAAA);

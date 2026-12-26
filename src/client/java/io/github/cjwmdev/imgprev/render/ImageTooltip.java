@@ -82,11 +82,12 @@ public final class ImageTooltip {
         return (retrying ? "Still trying… " : "Still loading… ") + site + " is slow to answer";
     }
 
+    static String retry(long seconds) { return seconds > 0 ? "Trying again in " + seconds + " s" : "Trying again shortly"; }
+
     /** The reason in red; under it, when it'll be tried again ({@code retryIn} -1: it won't). */
     static void failed(GuiGraphicsExtractor g, Font font, String why, long retryIn, int mx, int my) {
         List<Component> lines = retryIn < 0 ? List.of(Component.literal(why).withStyle(ChatFormatting.RED))
-            : List.of(Component.literal(why).withStyle(ChatFormatting.RED), Component.literal(retryIn > 0
-                ? "Trying again in " + retryIn + " s" : "Trying again shortly").withStyle(ChatFormatting.GRAY));
+            : List.of(Component.literal(why).withStyle(ChatFormatting.RED), Component.literal(retry(retryIn)).withStyle(ChatFormatting.GRAY));
         g.setTooltipForNextFrame(font, lines, Optional.empty(), mx, my);
     }
 
