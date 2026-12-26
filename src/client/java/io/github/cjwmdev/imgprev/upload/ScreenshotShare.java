@@ -38,18 +38,22 @@ public final class ScreenshotShare {
         return in.copy().append(Component.literal(" ")).append(button("[Share]", "/img upload " + name.get(), hover));
     }
 
-    /** The image file a "Saved screenshot as …" message names. */
+    /**
+     * The image file a "Saved screenshot as …" message is about, taken from its click-to-open action. The game refuses
+     * that action in anything a server sends, so a copy of the message from a server never names a file.
+     */
     static Optional<String> fileName(Component in) {
         if (!(in.getContents() instanceof TranslatableContents t) || !KEY.equals(t.getKey()) || t.getArgs().length < 1) return Optional.empty();
-        String name = t.getArgs()[0] instanceof Component c ? c.getString() : String.valueOf(t.getArgs()[0]);
+        if (!(t.getArgs()[0] instanceof Component c) || !(c.getStyle().getClickEvent() instanceof ClickEvent.OpenFile open)) return Optional.empty();
+        String name = open.file().getName();
         return Uploader.extension(name).isPresent() ? Optional.of(name) : Optional.empty();
     }
 
     /**
      * With auto-upload on, uploads the screenshot a "Saved screenshot as …" message names, copies its link to the
-     * clipboard, and says so in chat, with a button that puts its token in the chat box. Only called for messages the
-     * client posts itself, never ones from a server, and only sends a file just written, so a server can't fake the
-     * message to have an older screenshot uploaded. Render thread.
+     * clipboard, and says so in chat, with a button that puts its token in the chat box. A server can't fake the message
+     * ({@link #fileName}), even if another mod posts the server's chat again as the client's own, and only a file just
+     * written is sent. The game posts the message once the file is complete. Render thread.
      */
     public static void autoUpload(Component message) {
         ImgPrevConfig cfg = ImgPrevClient.CONFIG;

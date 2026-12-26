@@ -24,9 +24,11 @@ import java.util.List;
 import java.util.Random;
 import java.util.concurrent.atomic.AtomicReference;
 import javax.imageio.ImageIO;
+import net.minecraft.SharedConstants;
 import net.minecraft.network.chat.ClickEvent;
 import net.minecraft.network.chat.Component;
 import net.minecraft.network.chat.Style;
+import net.minecraft.server.Bootstrap;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
@@ -162,9 +164,15 @@ class UploaderTest {
         assertEquals(80, Uploader.shorten("x".repeat(500)).length());
     }
 
+    /** The game's own message: the file's name, which opens the file when clicked. */
+    static Component saved(String name) {
+        return Component.translatable("screenshot.success", Component.literal(name)
+            .withStyle(s -> s.withClickEvent(new ClickEvent.OpenFile(Path.of("screenshots", name).toAbsolutePath()))));
+    }
+
     @Test void screenshotMessagesGetAShareButton() {
         ImgPrevConfig cfg = new ImgPrevConfig();
-        Component msg = Component.translatable("screenshot.success", Component.literal("2026-11-01_12.00.00.png"));
+        Component msg = saved("2026-11-01_12.00.00.png");
         Component shared = ScreenshotShare.apply(msg, cfg);
         String command = shared.visit((style, text) -> style.getClickEvent() instanceof ClickEvent.SuggestCommand s
             ? java.util.Optional.of(s.command()) : java.util.Optional.<String>empty(), Style.EMPTY).orElseThrow();
@@ -172,7 +180,7 @@ class UploaderTest {
 
         Component other = Component.literal("Saved screenshot as x.png");
         assertTrue(ScreenshotShare.apply(other, cfg) == other, "only the real screenshot message");
-        Component odd = Component.translatable("screenshot.success", Component.literal("x.txt"));
+        Component odd = saved("x.txt");
         assertTrue(ScreenshotShare.apply(odd, cfg) == odd, "only images");
     }
 
@@ -180,10 +188,21 @@ class UploaderTest {
         ImgPrevConfig cfg = new ImgPrevConfig();
         assertFalse(cfg.autoUploadScreenshots, "off by default");
         cfg.autoUploadScreenshots = true;
-        Component msg = Component.translatable("screenshot.success", Component.literal("2026-11-01_12.00.00.png"));
+        Component msg = saved("2026-11-01_12.00.00.png");
         assertTrue(ScreenshotShare.apply(msg, cfg) == msg, "no [Share]: it's uploading already");
         assertEquals(java.util.Optional.of("2026-11-01_12.00.00.png"), ScreenshotShare.fileName(msg));
         assertTrue(ScreenshotShare.fileName(Component.literal("2026-11-01_12.00.00.png")).isEmpty());
+    }
+
+    @Test void aServersCopyOfTheScreenshotMessageIsIgnored() {
+        Component forged = Component.translatable("screenshot.success", Component.literal("old.png")
+            .withStyle(s -> s.withClickEvent(new ClickEvent.SuggestCommand("/img upload old.png"))));
+        assertTrue(ScreenshotShare.fileName(forged).isEmpty(), "nothing to auto-upload");
+        assertTrue(ScreenshotShare.apply(forged, new ImgPrevConfig()) == forged, "no [Share]");
+        assertTrue(ScreenshotShare.fileName(Component.translatable("screenshot.success", "old.png")).isEmpty());
+        SharedConstants.tryDetectVersion();
+        Bootstrap.bootStrap();   // the click actions' codecs need the registries
+        assertFalse(ClickEvent.Action.OPEN_FILE.isAllowedFromServer(), "what makes the real one real: this can't come from the network");
     }
 
     @Test void onlyJustTakenScreenshotsAreAutoUploaded() throws IOException {
