@@ -9,6 +9,8 @@ import java.util.function.Consumer;
 import net.fabricmc.fabric.api.client.command.v2.ClientCommands;
 import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.minecraft.client.Minecraft;
+import net.minecraft.client.gui.components.EditBox;
+import net.minecraft.client.gui.components.events.GuiEventListener;
 import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.commands.CommandBuildContext;
 import net.minecraft.network.chat.Component;
@@ -16,9 +18,12 @@ import org.jspecify.annotations.Nullable;
 
 /**
  * {@code /imglink [link]} swaps a supported image link (the clipboard's, or one typed after the command) for a
- * token on the clipboard; {@code /imglink chat [link]} opens chat with it instead.
+ * token on the clipboard; {@code /imglink chat [link]} puts it in the chat box instead.
  */
 public final class ImgLinkCommand {
+    /** The most the chat box holds. */
+    private static final int CHAT_LENGTH = 256;
+
     private ImgLinkCommand() {}
 
     public static void register(CommandDispatcher<FabricClientCommandSource> d, CommandBuildContext ctx) {
@@ -67,14 +72,38 @@ public final class ImgLinkCommand {
     }
 
     private static void deliver(FabricClientCommandSource src, String token, boolean openChat) {
+        if (openChat) offerInChat(src, token);
+        else copy(src, token);
+    }
+
+    private static void copy(FabricClientCommandSource src, String token) {
+        src.getClient().keyboardHandler.setClipboard(token);
+        src.sendFeedback(Component.literal("Image token copied: " + token));
+    }
+
+    /** {@link #putInChat} for a command just typed, saying so if the token had to be copied instead. */
+    static void offerInChat(FabricClientCommandSource src, String token) {
         Minecraft mc = src.getClient();
-        if (openChat) {
-            // Typed commands run inside the ChatScreen's key handler, which closes the screen afterwards.
-            // schedule() always queues; execute() would run at once unless the key arrived inside a task (docs/VERIFIED.md §5).
-            mc.schedule(() -> mc.gui.setScreen(new ChatScreen(token, false)));
-        } else {
-            mc.keyboardHandler.setClipboard(token);
-            src.sendFeedback(Component.literal("Image token copied: " + token));
+        // Typed commands run inside the ChatScreen's key handler, which closes the screen afterwards.
+        // schedule() always queues; execute() would run at once unless the key arrived inside a task (docs/VERIFIED.md §5).
+        mc.schedule(() -> { if (!putInChat(mc, token)) copy(src, token); });
+    }
+
+    /**
+     * Puts {@code token} in the chat box: into the one that's open, keeping what's typed there, or a new one. Returns
+     * false, changing nothing, if there's no room for all of it, another screen is open, or the player has left the
+     * game (a chat screen needs a player), which can happen while an upload or lookup runs.
+     */
+    static boolean putInChat(Minecraft mc, String token) {
+        if (mc.gui.screen() instanceof ChatScreen chat) {
+            for (GuiEventListener w : chat.children()) {
+                if (w instanceof EditBox box && box.getValue().length() + token.length() > CHAT_LENGTH) return false;   // it would be cut short
+            }
+            chat.insertText(token, false);
+            return true;
         }
+        if (mc.gui.screen() != null || mc.player == null) return false;
+        mc.gui.setScreen(new ChatScreen(token, false));
+        return true;
     }
 }

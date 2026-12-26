@@ -16,7 +16,6 @@ import net.fabricmc.fabric.api.client.command.v2.FabricClientCommandSource;
 import net.minecraft.ChatFormatting;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.Screenshot;
-import net.minecraft.client.gui.screens.ChatScreen;
 import net.minecraft.commands.CommandBuildContext;
 import net.minecraft.commands.SharedSuggestionProvider;
 import net.minecraft.network.chat.ClickEvent;
@@ -114,8 +113,7 @@ public final class ImgCommand {
             if (mc.player == null) return 0;
             mc.player.connection.sendChat(token);
         } else {
-            // As /imglink chat: the ChatScreen this was typed in closes once the command returns (docs/VERIFIED.md §5).
-            mc.schedule(() -> mc.gui.setScreen(new ChatScreen(token, false)));
+            ImgLinkCommand.offerInChat(src, token);
         }
         return 1;
     }
@@ -143,8 +141,8 @@ public final class ImgCommand {
     static Path screenshots(Minecraft mc) { return mc.gameDirectory.toPath().resolve(Screenshot.SCREENSHOT_DIR); }
 
     /**
-     * Uploads a screenshot ({@code typed == null}: the newest) in the background. The token goes into the chat box: into
-     * the one that's open, keeping what's typed there, or a new one; with another screen open, onto the clipboard.
+     * Uploads a screenshot ({@code typed == null}: the newest) in the background. The token goes into the chat box,
+     * or onto the clipboard if it can't (see {@link ImgLinkCommand#putInChat}).
      */
     private static int upload(FabricClientCommandSource src, @Nullable String typed) {
         Minecraft mc = src.getClient();
@@ -168,11 +166,7 @@ public final class ImgCommand {
             }
             String token = uploaded.token();
             MutableComponent done = Component.literal("Uploaded " + name + " ").append(Component.literal(token)).append(Component.literal(", " + kept + "."));
-            if (mc.gui.screen() instanceof ChatScreen chat) {
-                chat.insertText(token, false);
-            } else if (mc.gui.screen() == null) {
-                mc.gui.setScreen(new ChatScreen(token, false));
-            } else {
+            if (!ImgLinkCommand.putInChat(mc, token)) {
                 mc.keyboardHandler.setClipboard(token);
                 done.append(Component.literal(" Copied to the clipboard."));
             }
