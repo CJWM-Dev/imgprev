@@ -12,6 +12,7 @@ import java.util.OptionalLong;
 import net.minecraft.client.Minecraft;
 import net.minecraft.client.MouseHandler;
 import net.minecraft.client.gui.GuiGraphicsExtractor;
+import net.minecraft.client.gui.components.ChatComponent;
 import net.minecraft.client.gui.screens.Screen;
 import net.minecraft.client.input.KeyEvent;
 import net.minecraft.client.input.MouseButtonEvent;
@@ -43,6 +44,7 @@ public final class MediaViewerScreen extends Screen {
     private final String token;
     private final ResolvedMedia media;
     private final int chatScroll;
+    private final ReadingPlace chatPlace;
     private final Viewport view = new Viewport();
     private boolean dragging, paused;
     /** Animation time: {@link Util#getMillis} minus this, or {@link #pausedAt} while paused. */
@@ -57,7 +59,9 @@ public final class MediaViewerScreen extends Screen {
         this.parent = parent;
         this.token = token;
         this.media = media;
-        this.chatScroll = ((ChatScrollAccess) Minecraft.getInstance().gui.hud.getChat()).imgprev$scrollPos();
+        ChatScrollAccess scrolled = (ChatScrollAccess) Minecraft.getInstance().gui.hud.getChat();
+        this.chatScroll = scrolled.imgprev$scrollPos();
+        this.chatPlace = ReadingPlace.at(scrolled.imgprev$lines(), chatScroll);
     }
 
     /** Open chat is about to be drawn: whatever was under the cursor last frame no longer counts. */
@@ -89,10 +93,15 @@ public final class MediaViewerScreen extends Screen {
 
     @Override public boolean isPauseScreen() { return false; }
 
-    /** Back to chat, scrolled to where it was. */
+    /** Back to chat, scrolled to the lines the player was reading, however many have arrived since. */
     @Override public void onClose() {
         minecraft.gui.setScreen(parent);
-        if (chatScroll > 0) minecraft.gui.hud.getChat().scrollChat(chatScroll);
+        ChatComponent chat = minecraft.gui.hud.getChat();
+        ChatScrollAccess scrolled = (ChatScrollAccess) chat;
+        int scroll = chatPlace.scroll(scrolled.imgprev$lines());
+        if (scroll == 0) return;
+        if (scroll > chatScroll) scrolled.imgprev$setNewMessages(true);
+        chat.scrollChat(scroll);
     }
 
     @Override public void extractBackground(GuiGraphicsExtractor g, int mx, int my, float a) {
