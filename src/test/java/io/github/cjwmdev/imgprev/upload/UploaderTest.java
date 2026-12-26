@@ -27,6 +27,7 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.nio.file.attribute.FileTime;
 import java.time.Duration;
+import java.util.Arrays;
 import java.util.List;
 import java.util.Random;
 import java.util.concurrent.CompletableFuture;
@@ -93,7 +94,7 @@ class UploaderTest {
         assertTrue(sent.contains("name=\"fileToUpload\"; filename=\"image.png\""), "neutral file name");
         assertTrue(sent.endsWith("\r\n--" + boundary + "--\r\n"));
         int start = sent.indexOf("\r\n\r\n", sent.indexOf("fileToUpload")) + 4;
-        byte[] file = java.util.Arrays.copyOfRange(body.get(), start, start + png.length);
+        byte[] file = Arrays.copyOfRange(body.get(), start, start + png.length);
         assertArrayEquals(png, file, "the file's bytes, unchanged");
     }
 
@@ -164,11 +165,26 @@ class UploaderTest {
         assertEquals(64, out.getWidth());
         assertEquals(43, out.getHeight());
 
+        byte[] cutShort = Arrays.copyOf(big, big.length / 2);
+        assertEquals("Couldn't read the image", assertThrows(MediaException.class, () -> Uploader.prepare(cutShort, 1000, 64)).getMessage());
+
         byte[] gif = "GIF89a....".getBytes(StandardCharsets.ISO_8859_1);
         assertEquals("gif", Uploader.prepare(gif, 1 << 20, 64).ext());
         assertThrows(MediaException.class, () -> Uploader.prepare(gif, 4, 64), "animations aren't shrunk");
         byte[] webp = "RIFF\0\0\0\0WEBPVP8 ".getBytes(StandardCharsets.ISO_8859_1);
         assertEquals("webp", Uploader.prepare(webp, 1 << 20, 64).ext());
+    }
+
+    @Test void shrinkingAveragesPixelsInsteadOfSkippingThem() {
+        BufferedImage stripes = new BufferedImage(192, 96, BufferedImage.TYPE_INT_RGB);   // 3 to 1, and every third column black
+        for (int y = 0; y < 96; y++) for (int x = 0; x < 192; x++) stripes.setRGB(x, y, x % 3 == 1 ? 0 : 0xFFFFFF);
+        BufferedImage out = Uploader.scaled(stripes, 64);
+        assertEquals(64, out.getWidth());
+        assertEquals(32, out.getHeight());
+        for (int x = 1; x < 63; x++) {
+            int grey = out.getRGB(x, 16) & 0xFF;
+            assertTrue(grey > 130 && grey < 210, "two thirds white, not only the black or white columns: " + grey);
+        }
     }
 
     @Test void onlyImageFilesDirectlyInTheFolderCanBeFound() throws IOException {

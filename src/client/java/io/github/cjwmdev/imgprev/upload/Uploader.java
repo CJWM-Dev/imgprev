@@ -43,8 +43,12 @@ import java.util.concurrent.TimeoutException;
 import java.util.stream.Stream;
 import javax.imageio.IIOImage;
 import javax.imageio.ImageIO;
+import javax.imageio.ImageReadParam;
+import javax.imageio.ImageReader;
 import javax.imageio.ImageWriteParam;
 import javax.imageio.ImageWriter;
+import javax.imageio.stream.ImageInputStream;
+import javax.imageio.stream.MemoryCacheImageInputStream;
 import javax.imageio.stream.MemoryCacheImageOutputStream;
 import org.jspecify.annotations.Nullable;
 
@@ -162,9 +166,7 @@ public final class Uploader {
         if (type.equals("gif") || type.equals("webp")) {
             throw new MediaException("Animations can be at most " + mb(shrinkOver) + " to upload; this one is " + mb(bytes.length));
         }
-        BufferedImage img = ImageIO.read(new ByteArrayInputStream(bytes));
-        if (img == null) throw new MediaException("Couldn't read the image");
-        byte[] jpeg = jpeg(scaled(img, maxSide), 0.9f);
+        byte[] jpeg = jpeg(scaled(read(bytes, maxSide), maxSide), 0.9f);
         if (jpeg.length > shrinkOver) throw new MediaException("The image is too big to upload, even made smaller (" + mb(jpeg.length) + ")");
         return new Prepared(jpeg, "jpg");
     }
@@ -186,10 +188,36 @@ public final class Uploader {
         return true;
     }
 
-    /** No bigger than {@code maxSide} on its longest side, without transparency (JPEG has none). */
+    /** Reads a still, skipping pixels of a huge one so it never sits in memory whole, but leaving at least 2× for {@link #scaled}. */
+    private static BufferedImage read(byte[] bytes, int maxSide) throws MediaException {
+        try (ImageInputStream in = new MemoryCacheImageInputStream(new ByteArrayInputStream(bytes))) {
+            ImageReader reader = ImageIO.getImageReaders(in).next();
+            try {
+                reader.setInput(in, true, true);
+                ImageReadParam param = reader.getDefaultReadParam();
+                int step = Math.max(1, Math.max(reader.getWidth(0), reader.getHeight(0)) / (2 * maxSide));
+                param.setSourceSubsampling(step, step, 0, 0);
+                return reader.read(0, param);
+            } finally {
+                reader.dispose();
+            }
+        } catch (IOException | RuntimeException e) {   // damaged files make the readers throw either
+            throw new MediaException("Couldn't read the image");
+        }
+    }
+
+    /**
+     * No bigger than {@code maxSide} on its longest side, without transparency (JPEG has none; it becomes black).
+     * Halved until less than twice that size first: drawing any smaller in one go skips pixels, which looks jagged.
+     */
     static BufferedImage scaled(BufferedImage src, int maxSide) {
         double f = Math.min(1.0, (double) maxSide / Math.max(src.getWidth(), src.getHeight()));
         int w = Math.max(1, (int) Math.round(src.getWidth() * f)), h = Math.max(1, (int) Math.round(src.getHeight() * f));
+        while (src.getWidth() >= 2 * w && src.getHeight() >= 2 * h) src = draw(src, src.getWidth() / 2, src.getHeight() / 2);
+        return draw(src, w, h);
+    }
+
+    private static BufferedImage draw(BufferedImage src, int w, int h) {
         BufferedImage out = new BufferedImage(w, h, BufferedImage.TYPE_INT_RGB);
         var g = out.createGraphics();
         try {
