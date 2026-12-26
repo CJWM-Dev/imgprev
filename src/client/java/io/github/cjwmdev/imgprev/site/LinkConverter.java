@@ -17,6 +17,7 @@ import java.util.concurrent.CompletionException;
 import java.util.function.Function;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
+import org.jspecify.annotations.Nullable;
 
 /**
  * Sender side: pasted links → tokens. Most links convert on the spot; Postimages and ImgBB page links are looked up
@@ -31,7 +32,17 @@ public final class LinkConverter {
 
     record Page(IdPathCodec site, String id) {}
 
+    private static volatile @Nullable Function<URI, CompletableFuture<byte[]>> testPages;
+
     private LinkConverter() {}
+
+    /** Game tests only: page lookups get their HTML from here instead of the network, until it's set back to null. */
+    public static void useTestPages(@Nullable Function<URI, CompletableFuture<byte[]>> pages) { testPages = pages; }
+
+    private static IdPathCodec.PageFetcher fetcher() {
+        Function<URI, CompletableFuture<byte[]>> test = testPages;
+        return test == null ? IdPathCodec.NETWORK : (page, hosts) -> test.apply(page);
+    }
 
     /** True for links that can only become a token after a network lookup. */
     public static boolean needsLookup(String url) { return https(url).map(u -> KlipyMediaCodec.isPageLink(u) || page(u).isPresent()).orElse(false); }
@@ -40,7 +51,7 @@ public final class LinkConverter {
     public static boolean canLookUp(String url) { return https(url).map(u -> !KlipyMediaCodec.isPageLink(u)).orElse(true); }
 
     /** Completes with the token, or fails with a {@link MediaException} whose message can be shown as-is. */
-    public static CompletableFuture<String> convert(String url) { return convert(url, IdPathCodec.NETWORK); }
+    public static CompletableFuture<String> convert(String url) { return convert(url, fetcher()); }
 
     static CompletableFuture<String> convert(String url, IdPathCodec.PageFetcher fetcher) {
         Optional<String> direct = TokenCodec.encode(url);
@@ -71,7 +82,7 @@ public final class LinkConverter {
     }
 
     /** Converts every link in {@code text}, looking up page links first. */
-    public static CompletableFuture<String> convertAll(String text) { return convertAll(text, IdPathCodec.NETWORK); }
+    public static CompletableFuture<String> convertAll(String text) { return convertAll(text, fetcher()); }
 
     static CompletableFuture<String> convertAll(String text, IdPathCodec.PageFetcher fetcher) {
         Map<String, CompletableFuture<String>> pending = new LinkedHashMap<>();
