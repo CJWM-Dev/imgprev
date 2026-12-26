@@ -100,13 +100,23 @@ public final class ImgPrevCommand {
                 return 1;
             })))
             .then(ClientCommands.literal("reload").executes(c -> {
-                ImgPrevClient.CONFIG.reload();
-                ImgPrevClient.SAVED.reload();
+                boolean settings = ImgPrevClient.CONFIG.reload(), images = ImgPrevClient.SAVED.reload();
                 ImgPrevClient.CACHE.clear();   // size limits may have changed
                 ChatImages.refreshChat();
-                c.getSource().sendFeedback(Component.literal("Reloaded " + ImgPrevConfig.path().getFileName() + " and " + SavedImages.path().getFileName()));
-                return 1;
+                return reloaded(c.getSource(), settings, images);
             })));
+    }
+
+    /** Says how {@code /imgprev reload} went: whether the settings and the saved images could be read. */
+    static int reloaded(FabricClientCommandSource src, boolean settings, boolean images) {
+        String config = ImgPrevConfig.path().getFileName().toString(), saved = SavedImages.path().getFileName().toString();
+        if (settings && images) {
+            src.sendFeedback(Component.literal("Reloaded " + config + " and " + saved));
+            return 1;
+        }
+        src.sendError(Component.literal("Couldn't read " + (settings ? saved : images ? config : config + " or " + saved)
+            + ", so what was loaded from " + (settings || images ? "it" : "them") + " stays as it was. The log has the details."));
+        return 0;
     }
 
     /** Typed commands run inside the ChatScreen's key handler, which closes the screen afterwards, so this waits a frame. */

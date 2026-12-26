@@ -38,6 +38,7 @@ public final class SavedImages {
 
     private final Path file;
     private final TreeMap<String, Entry> images = new TreeMap<>();
+    private boolean onDisk = true;
 
     SavedImages(Path file) { this.file = file; }
 
@@ -60,6 +61,7 @@ public final class SavedImages {
         Contents contents;
         try { contents = JsonFile.read(file, Contents.class); } catch (IOException e) { return false; }
         images.clear();
+        onDisk = true;
         if (contents == null) return true;
         boolean allUsed = contents.images() != null;
         if (allUsed) for (Map.Entry<String, Entry> image : contents.images().entrySet()) allUsed &= add(image.getKey(), image.getValue());
@@ -112,6 +114,9 @@ public final class SavedImages {
         return old;
     }
 
+    /** Whether the last change was written to the file; if not, it lasts until the game closes, unless a later save works. */
+    public boolean onDisk() { return onDisk; }
+
     /** By name, alphabetically. */
     public SortedMap<String, Entry> all() { return Collections.unmodifiableSortedMap(images); }
 
@@ -142,5 +147,5 @@ public final class SavedImages {
         return text.substring(start, end < 0 ? text.length() : end).contains("://");
     }
 
-    void save() { JsonFile.write(file, new Contents(images)); }
+    void save() { onDisk = JsonFile.write(file, new Contents(images)); }
 }

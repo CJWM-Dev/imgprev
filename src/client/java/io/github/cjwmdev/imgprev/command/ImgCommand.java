@@ -78,13 +78,18 @@ public final class ImgCommand {
         String input = (typed == null ? src.getClient().keyboardHandler.getClipboard() : typed).strip();
         if (TokenCodec.decode(input).isPresent()) {
             store(src, name, input, input);
-            return 1;
+            return ImgPrevClient.SAVED.onDisk() ? 1 : 0;
         }
         return ImgLinkCommand.toToken(src, typed, token -> store(src, name, token, input));
     }
 
     private static void store(FabricClientCommandSource src, String name, String token, String link) {
         Optional<SavedImages.Entry> old = ImgPrevClient.SAVED.put(name, new SavedImages.Entry(token, link));
+        if (!ImgPrevClient.SAVED.onDisk()) {
+            src.sendError(Component.literal("Couldn't write " + SavedImages.path().getFileName() + ", so " + name
+                + " works until you close the game but isn't on disk. The log has the details."));
+            return;
+        }
         MutableComponent msg = Component.literal((old.isPresent() ? "Replaced " : "Saved ") + name + " ").append(Component.literal(token))
             .append(Component.literal(". Send it with "))
             .append(Component.literal("/img " + name).withStyle(s -> s.withUnderlined(true)
@@ -180,6 +185,11 @@ public final class ImgCommand {
         Optional<SavedImages.Entry> old = ImgPrevClient.SAVED.remove(name);
         if (old.isEmpty()) {
             src.sendError(Component.literal("Nothing is saved as " + SavedImages.normalise(name) + "."));
+            return 0;
+        }
+        if (!ImgPrevClient.SAVED.onDisk()) {
+            src.sendError(Component.literal("Couldn't write " + SavedImages.path().getFileName() + ", so " + SavedImages.normalise(name)
+                + " is gone until you close the game but is still on disk. The log has the details."));
             return 0;
         }
         src.sendFeedback(Component.literal("Removed " + SavedImages.normalise(name) + ". It was " + old.get().link()));

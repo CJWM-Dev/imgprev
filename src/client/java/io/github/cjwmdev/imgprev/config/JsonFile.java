@@ -60,11 +60,11 @@ public final class JsonFile {
         }
     }
 
-    /** Written beside the file, then moved over it, so a crash mid-write never leaves half a file. */
-    public static void write(Path p, Object contents) {
+    /** Written beside the file, then moved over it, so a crash mid-write never leaves half a file. False if it wasn't written. */
+    public static boolean write(Path p, Object contents) {
         if (NOT_COPIED.contains(p) && Files.exists(p) && !keepAside(p)) {
             ImgPrevClient.LOG.warn("Not saving {}, to keep what's in it", p);
-            return;
+            return false;
         }
         Path tmp = p.resolveSibling(p.getFileName() + ".tmp");
         try {
@@ -75,8 +75,10 @@ public final class JsonFile {
             } catch (AtomicMoveNotSupportedException e) {
                 Files.move(tmp, p, StandardCopyOption.REPLACE_EXISTING);
             }
+            return true;
         } catch (IOException e) {
             ImgPrevClient.LOG.warn("Couldn't save {}: {}", p, e.toString());
+            return false;
         }
     }
 }
